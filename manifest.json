@@ -1,0 +1,25 @@
+{
+  "name": "Пушистый Друг: Домик чудес",
+  "short_name": "Домик чудес",
+  "description": "Тёплая игра о заботе для детей 3–8 лет. Без проигрыша, без рекламы, работает офлайн.",
+  "lang": "ru",
+  "dir": "ltr",
+  "id": "pushisty-drug-domik",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#FFF6E9",
+  "theme_color": "#FFF6E9",
+  "categories": ["kids", "games", "education"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Кухня", "short_name": "Кухня", "url": "./index.html#kitchen" },
+    { "name": "Поляна", "short_name": "Поляна", "url": "./index.html#garden" },
+    { "name": "Для родителей", "short_name": "Родителям", "url": "./index.html#parent" }
+  ]
+}

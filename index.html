@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#FFF6E9">
+<meta name="color-scheme" content="light">
+<meta name="description" content="Пушистый Друг: Домик чудес — тёплая игра о заботе для детей 3–8 лет. Без проигрыша, без рекламы, работает офлайн.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Домик чудес">
+<title>Пушистый Друг: Домик чудес</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<script>
+/* Манифест и сервис-воркер живут только по http/https.
+   Под file:// браузер режет манифест по CORS и не регистрирует
+   воркеров — не запрашиваем их и не шумим в консоли. */
+(function () {
+  'use strict';
+  var web = location.protocol === 'http:' || location.protocol === 'https:';
+  if (!web) { return; }
+  var m = document.createElement('link');
+  m.rel = 'manifest';
+  m.href = 'manifest.json';
+  document.head.appendChild(m);
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+})();
+</script>
+<style>
+/* Каркас. Стили экранов и комнат приезжают с модулями. Здесь — база. */
+:root{
+  --cream:#FFF6E9; --cream2:#FBEBD6; --beige:#F3E3CE; --beige2:#E7D2B6;
+  --peach:#FFB88A; --rose:#FFD3DC; --honey:#FFD98E; --mint:#CDE8D5;
+  --sky:#BFD9F2; --ink:#5A4632; --soft:#8A7256; --ginger:#F2A65A; --ginger2:#D97E3B;
+  --milk:#FFE4BF; --berry:#E8836B; --leaf:#8FC98A; --night:#2B3566;
+  --mag:#FF4FA3; --amber:#FFC61A; --cyan:#35C6E8;
+  --ok:#5FA855; --warn:#E0A32E; --bad:#D9534F;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%}
+body{
+  background:radial-gradient(120% 80% at 50% -10%,#FFFBF3,var(--cream) 46%,#F5E5D0);
+  color:var(--ink);
+  font-family:'Trebuchet MS','Segoe UI',Verdana,sans-serif;
+  padding:12px 12px 22px;
+  -webkit-tap-highlight-color:transparent;
+}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:var(--beige);border-radius:99px}
+::-webkit-scrollbar-thumb{border-radius:99px;border:3px solid var(--beige);background:linear-gradient(180deg,var(--ginger),var(--ginger2))}
+::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,var(--peach),var(--ginger2))}
+*{scrollbar-width:thin;scrollbar-color:var(--ginger) var(--beige)}
+.wrap{max-width:540px;margin:0 auto}
+.screen{display:none}
+.screen.on{display:block}
+.scene{position:relative}
+.boot{padding:40px 16px;text-align:center;color:var(--soft);font-size:14px;line-height:1.6}
+.boot b{display:block;font-size:18px;color:var(--ink);margin-bottom:8px}
+[hidden]{display:none!important}
+.overlay{position:fixed;inset:0;z-index:840;display:none;align-items:center;justify-content:center;padding:16px}
+.dim{position:fixed;inset:0;z-index:830;background:rgba(60,44,30,.42);opacity:0;pointer-events:none;transition:opacity .3s}
+.dim.on{opacity:1;pointer-events:auto}
+noscript{display:block;padding:24px;text-align:center;color:var(--bad);font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+
+  <!-- Сюжет: как Рыжик попал в домик. Наполняет pd_ui.js -->
+  <section class="screen" id="scStory" aria-label="История"></section>
+
+  <!-- Выбор друга: Рыжик и Дружок. Наполняет pd_ui.js -->
+  <section class="screen" id="scPick" aria-label="Выбор питомца"></section>
+
+  <!-- Дом: комнаты живут внутри. Наполняют pd_room_*.js и pd_garden.js -->
+  <section class="screen" id="scHome" aria-label="Домик">
+    <div class="scene" id="scene"></div>
+  </section>
+
+  <!-- Родительская панель: вход-вопрос, шкалы, настройки. pd_parent.js -->
+  <section class="screen" id="scParent" aria-label="Для родителей"></section>
+
+  <div class="boot" id="boot">
+    <b>Домик просыпается…</b>
+    Каркас на месте. Комнаты и Рыжик приедут по одному файлу.
+  </div>
+</div>
+
+<!-- Оверлеи: письмо улитки, отдых, сброс. Наполняют pd_guest / pd_break / pd_parent -->
+<div class="overlay" id="ovLetter" hidden></div>
+<div class="overlay" id="ovBreak" hidden></div>
+<div class="overlay" id="ovReset" hidden></div>
+<div class="dim" id="dim"></div>
+
+<noscript>Домику нужен JavaScript. Включи его в браузере — и Рыжик проснётся.</noscript>
+
+<!-- ============================================================
+     ПОРЯДОК СБОРКИ. Ядро раньше питомца, питомец раньше комнат,
+     бабочка раньше кухни, оболочка последней. Все файлы на месте.
+     ============================================================ -->
+
+<!-- П1 · ядро -->
+<script src="pd_core.js"></script>       <!-- неймспейс PD, один кадр, очистка -->
+<script src="pd_state.js"></script>      <!-- потребности, пол 40, стадии роста -->
+<script src="pd_save.js"></script>       <!-- ключ, версия, атомарный bak -->
+<script src="pd_clock.js"></script>      <!-- именованные таймеры, активное время -->
+<script src="pd_selfcheck.js"></script>  <!-- проверки плашкой, без консоли -->
+<script src="pd_mobile.js"></script>     <!-- мобильный проход: тач, вырез, зум -->
+
+<!-- П2 · питомец и кухня -->
+<script src="pd_pet_svg.js"></script>    <!-- группы и пути Рыжика Б, данные -->
+<script src="pd_pet_druzhok.js"></script><!-- мостик видов: Дружок одним объектом -->
+<script src="pd_rig.js"></script>        <!-- скелет: сглаживание поз -->
+<script src="pd_face.js"></script>       <!-- глаза, рот, уши по настроению -->
+<script src="pd_particles.js"></script>  <!-- сердечки, крошки, пыль -->
+<script src="pd_world.js"></script>      <!-- миска и клубок: физика, перетаскивание -->
+<script src="pd_brain.js"></script>      <!-- автомат: желания, ходьба, игра, сон -->
+<script src="pd_butterfly.js"></script>  <!-- бабочка: дразнит, стойка, прыжок -->
+<script src="pd_room_kitchen.js"></script>
+
+<!-- П3 · ванная и игровая -->
+<script src="pd_room_bath.js"></script>
+<script src="pd_room_play.js"></script>
+<script src="pd_mini_bubbles.js"></script>
+<script src="pd_mini_pairs.js"></script>
+
+<!-- П4 · спальня и переходы -->
+<script src="pd_room_bedroom.js"></script>
+<script src="pd_doors.js"></script>
+
+<!-- П5 · жизнь за окном -->
+<script src="pd_garden.js"></script>
+<script src="pd_events.js"></script>
+<script src="pd_guest.js"></script>
+<script src="pd_diary.js"></script>
+<script src="pd_album.js"></script>
+
+<!-- П6 · оболочка: взрослый вход и отдых раньше сюжета, сюжет последним -->
+<script src="pd_parent.js"></script>
+<script src="pd_break.js"></script>
+<script src="pd_ui.js"></script>
+
+<script>
+/* Единственная логика каркаса: убрать заглушку, когда ядро встанет. */
+(function () {
+  'use strict';
+  function ready() {
+    var b = document.getElementById('boot');
+    if (window.PD && window.PD.core && b && b.parentNode) { b.parentNode.removeChild(b); }
+  }
+  if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', ready); }
+  else { ready(); }
+})();
+</script>
+</body>
+</html>
