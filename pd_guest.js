@@ -278,12 +278,11 @@
     } else if (mode === 'wait') {
       wait += dt;
       if (wait > 55) { mode = 'out'; t = 0; if (env) { env.style.display = 'none'; } say('Подожду до следующего раза…', 2.6); }
-    } else if (mode === 'out') {
-      x += dt * 0.055;
+        } else if (mode === 'out') {
+      x -= dt * 0.05;
       if (Math.random() < dt * 3.2) { slime(); }
-      if (x > 1.14) { despawn(); return; }
+      if (x < -0.16) { despawn(); return; }
     }
-
     bob = reduced ? 0 : Math.sin(now * 3.4) * 1.6;
     snail.style.left = (x * 100) + '%';
     snail.style.top = (y * 100) + '%';

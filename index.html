@@ -91,7 +91,7 @@ noscript{display:block;padding:24px;text-align:center;color:var(--bad);font-weig
   </div>
 </div>
 
-<!-- Оверлеи: письмо улитки, отдых, сброс. Наполняют pd_guest / pd_break / pd_parent -->
+<!-- Оверлеи: письмо улитки, отдых, сброс -->
 <div class="overlay" id="ovLetter" hidden></div>
 <div class="overlay" id="ovBreak" hidden></div>
 <div class="overlay" id="ovReset" hidden></div>
@@ -100,27 +100,56 @@ noscript{display:block;padding:24px;text-align:center;color:var(--bad);font-weig
 <noscript>Домику нужен JavaScript. Включи его в браузере — и Рыжик проснётся.</noscript>
 
 <!-- ============================================================
-     ПОРЯДОК СБОРКИ. Ядро раньше питомца, питомец раньше комнат,
-     бабочка раньше кухни, оболочка последней. Все файлы на месте.
+     ПОРЯДОК СБОРКИ. Комментарии отдельными строками, чтобы
+     редактор не рисовал вторую колонку и вставки не съезжали.
      ============================================================ -->
 
 <!-- П1 · ядро -->
-<script src="pd_core.js"></script>       <!-- неймспейс PD, один кадр, очистка -->
-<script src="pd_state.js"></script>      <!-- потребности, пол 40, стадии роста -->
-<script src="pd_save.js"></script>       <!-- ключ, версия, атомарный bak -->
-<script src="pd_clock.js"></script>      <!-- именованные таймеры, активное время -->
-<script src="pd_selfcheck.js"></script>  <!-- проверки плашкой, без консоли -->
-<script src="pd_mobile.js"></script>     <!-- мобильный проход: тач, вырез, зум -->
+<!-- неймспейс PD, один кадр, очистка -->
+<script src="pd_core.js"></script>
+<!-- потребности, стадии роста -->
+<script src="pd_state.js"></script>
+<!-- грязь, туалет, грусть поверх состояния -->
+<script src="pd_care.js"></script>
+<!-- ключ, версия, атомарный bak -->
+<script src="pd_save.js"></script>
+<!-- именованные таймеры, активное время -->
+<script src="pd_clock.js"></script>
+<!-- проверки плашкой, без консоли -->
+<script src="pd_selfcheck.js"></script>
+<!-- мобильный проход: тач, вырез, зум, масштаб, полки -->
+<script src="pd_mobile.js"></script>
+<!-- музыка комнат файлами, значок тишины -->
+<script src="pd_audio.js"></script>
 
 <!-- П2 · питомец и кухня -->
-<script src="pd_pet_svg.js"></script>    <!-- группы и пути Рыжика Б, данные -->
-<script src="pd_pet_druzhok.js"></script><!-- мостик видов: Дружок одним объектом -->
-<script src="pd_rig.js"></script>        <!-- скелет: сглаживание поз -->
-<script src="pd_face.js"></script>       <!-- глаза, рот, уши по настроению -->
-<script src="pd_particles.js"></script>  <!-- сердечки, крошки, пыль -->
-<script src="pd_world.js"></script>      <!-- миска и клубок: физика, перетаскивание -->
-<script src="pd_brain.js"></script>      <!-- автомат: желания, ходьба, игра, сон -->
-<script src="pd_butterfly.js"></script>  <!-- бабочка: дразнит, стойка, прыжок -->
+<!-- группы и пути Рыжика Б, данные -->
+<script src="pd_pet_svg.js"></script>
+<script src="pd_pet_fallback.js"></script>
+<script src="pd_anchors.js"></script>
+<!-- мостик видов: Дружок одним объектом -->
+<script src="pd_pet_druzhok.js"></script>
+<!-- скелет: сглаживание поз -->
+<script src="pd_rig.js"></script>
+<!-- глаза, рот, уши по настроению -->
+<script src="pd_face.js"></script>
+<script src="pd_extras.js"></script>
+<!-- грусть и нужда на теле поверх лица -->
+<script src="pd_mood.js"></script>
+<!-- сердечки, крошки, пыль -->
+<script src="pd_particles.js"></script>
+<!-- пятна грязи на коте в любой комнате -->
+<script src="pd_dirt.js"></script>
+<script src="pd_say.js"></script>
+<script src="pd_needs.js"></script>
+<script src="pd_wishes.js"></script>
+<!-- миска и клубок: физика, перетаскивание -->
+<script src="pd_world.js"></script>
+<!-- автомат: желания, ходьба, игра, сон -->
+<script src="pd_brain.js"></script>
+<script src="pd_scratch.js"></script>
+<!-- бабочка: дразнит, стойка, прыжок -->
+<script src="pd_butterfly.js"></script>
 <script src="pd_room_kitchen.js"></script>
 
 <!-- П3 · ванная и игровая -->
@@ -144,6 +173,8 @@ noscript{display:block;padding:24px;text-align:center;color:var(--bad);font-weig
 <script src="pd_parent.js"></script>
 <script src="pd_break.js"></script>
 <script src="pd_ui.js"></script>
+<script src="pd_boot.js"></script>
+<script src="pd_contract.js"></script>
 
 <script>
 /* Единственная логика каркаса: убрать заглушку, когда ядро встанет. */

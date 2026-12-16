@@ -1,513 +1,318 @@
-/* ============================================================
+ /* ============================================================
    Пушистый Друг · pd_brain.js
-   Клубок рядом — бьёт лапой, катится — бежит. От беготни кот
-   устаёт: копится усталость, растют паузы, на пределе он ложится
-   и отдыхает. Облачко общее с бабочкой через один слот таймера,
-   поэтому текст больше не мигает. Сон от бодрости, калачик на
-   подушке. Пузико без вылета за кадр.
+   Мозг кота с уважением к эмоциям. Во время эпизода грусти/плача
+   кот НЕ играет с мячом, не крадётся на бабочку и не тыгыдычит;
+   во время плача не ест (плачущий кот отказывается от еды).
+   После удара по мячу интерес пропадает на 6-10с — кот не
+   «вечно сам играет». Патруль 4-8с, заметная походка (лапы ±34°
+   с подъёмом, задние ±30°, корпус качается, хвост рулит).
+   Автокормление при голоде<28 вне плача. Сон при усталости.
+   Мяч через API мира: ball:move/throw → погоня, удар →
+   nudgeBall/ejectBall, setCatPos каждый кадр. Прыжок дугой,
+   микро-жесты, зевок, потягушка. Рамки: кухня [.24,.52],
+   игровая [.22,.85], спальня [.25,.60]; ванная/поляна — комната.
    ============================================================ */
 (function () {
   'use strict';
   var PD = window.PD || (window.PD = {});
-  var core = PD.core, state = PD.state, clock = PD.clock, rig = PD.rig,
-      face = PD.face, world = PD.world, fx = PD.particles;
+  var core = PD.core, clock = PD.clock, rig = PD.rig, face = PD.face, fx = PD.particles, state = PD.state;
 
-  var scene = null, pet = null, bub = null, zzz = null, frameId = 0, live = false;
-  var cat = { x: 0.5, z: 0.15 }, dest = { x: 0.5, z: 0.15 }, facing = 1;
-  var act = 'idle', t = 0, dur = 0, data = null, cool = 1.4, spd = 0, phase = 0, stepAt = 0;
-  var wish = null, wishTxt = '', wishAge = 0, wishNext = 8, lastSay = '', lastSayAt = -9;
-  var ignore = 0, lift = 0, batCool = 0, chaseCool = 0;
-  var fatigue = 0, chain = 0, restT = 0;
-
-  var SAY = {
-    hungry: ['Хочу кушать!', 'М-м… покушать?', 'Что-то в животе урчит'],
-    empty: ['Миска пустая… насыпь?', 'Насыпь немножко, а?', 'Пусто в миске…'],
-    play: ['Поиграем?', 'Клубочек! Давай!', 'Покатаем клубок?'],
-    belly: ['Почисти мне пузико…', 'Погладь пузико, муррр', 'Пузико! Почисти?'],
-    refuse: ['Накидаешься в клубок — позови, поиграем вместе', 'Я тут полежу. Захочешь по-настоящему — позови'],
-    winded: ['Уф… набегался, полежу', 'Ох, устал от клубка…', 'Дай отдышаться немножко'],
-    tired: ['Я устал… пойду в лежанку', 'Что-то глазки слипаются…', 'Пойду посплю немножко'],
-    chase: ['Догоню!', 'Ой, катится!', 'Мой клубок!'],
-    bat: ['Тыц!', 'Хи-хи!', 'Катись!'],
-    back: ['Держи! Поиграем ещё?', 'Принёс. Твоя очередь']
-  };
+  var pet = null, sh = null, ballEl = null;
+  var x = 0.5, act = 'idle', t = 0, dur = 0, tx = 0.5, from = 0.5, spd = 0, phase = 0;
+  var nextAct = 1, patrol = 4, micro = 0, microKind = '', interest = null, interestTtl = 0;
+  var frameId = 0, lastPh = 0, lastNow = 0, ballLastX = null, moodHold = 0, target = 'idle', ballCool = 0;
+  var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches);
 
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function now() { return core ? core.now() : 0; }
-  function pick(a) {
-    if (a.length < 2) { return a[0]; }
-    var v, i = 0; do { v = a[Math.floor(Math.random() * a.length)]; i++; } while (v === lastSay && i < 8);
-    return v;
+  function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
+  function emo() { var st = PD.mood && PD.mood.stats ? PD.mood.stats() : null; return st ? st.variant : ''; }
+  function upset() { var e = emo(); return e === 'sad' || e === 'cry'; }
+  function say(txt, h) {
+    var b = document.getElementById('pdBub') || document.getElementById('pdGBub') ||
+            document.getElementById('pdPBub') || document.getElementById('pdBBub');
+    if (!b) { return; }
+    b.textContent = txt; b.classList.add('on');
+    if (clock) { clock.after('say', function () { b.classList.remove('on'); }, (h || 2.2) * 1000); }
   }
-  function emit(k, d) { if (core) { core.emit(k, d); } }
-  function busy() { return act === 'eat' || act === 'sleep' || act === 'curl' || act === 'wake' || act === 'toBed'; }
-
-  /* одно облачко на всех: общий слот, без мигания и повторов */
-  function say(txt, hold) {
-    if (!bub || !txt) { return; }
-    if (txt === lastSay && now() - lastSayAt < 2.2) { return; }
-    lastSay = txt; lastSayAt = now();
-    bub.textContent = txt;
-    bub.classList.add('on');
-    if (clock) { clock.after('say', function () { if (bub) { bub.classList.remove('on'); } }, (hold || 2.8) * 1000); }
+  function calmState() { return act === 'idle' || act === 'sit' || act === 'groom' || act === 'sniff' || act === 'micro'; }
+  function roomMode() {
+    if (PD.garden && PD.garden.isInside()) { return 'skip'; }
+    if (PD.roomBath && PD.roomBath.isInside()) { return 'skip'; }
+    if (PD.roomBedroom && PD.roomBedroom.isInside()) { return 'bed'; }
+    if (PD.roomPlay && PD.roomPlay.isInside()) { return 'play'; }
+    return 'kitchen';
   }
-  function mood(m, h) { if (face) { face.setMood(m, h); } }
-  function look(x, z) { if (face) { face.lookAt(x, 0.70 - z * 0.24); } }
-  function pulse(k, on) { if (world) { world.pulse(k, on); } }
-  function clearPulse() { ['ball', 'bowl', 'jar'].forEach(function (k) { pulse(k, false); }); }
-  function rest() {
-    if (rig) { rig.pose({ rx: 0, ry: 0, sx: 1, sy: 1, lean: 0, pl: 0, plY: 0, pr: 0, prY: 0,
-      hl: 0, hrr: 0, bs: 1, tr: 0, tt: 0 }); }
+  function bounds(mode) {
+    if (mode === 'play') { return [0.22, 0.85]; }
+    if (mode === 'bed') { return [0.25, 0.60]; }
+    return [0.24, 0.52];
   }
-  function idle() { act = 'idle'; t = 0; spd = 0; lift = 0; rest(); cool = rnd(0.9, 2.6); }
-  function set(n, d, dd) { act = n; t = 0; dur = d || 0; data = dd || null; }
-  function go(x, z, next, d) {
-    dest.x = clamp(x, 0.09, 0.91); dest.z = clamp(z, 0.05, 0.92);
-    act = 'walk'; t = 0; data = { next: next || 'idle', d: d }; look(dest.x, dest.z);
+  function sceneRect() { var s = document.getElementById('scene'); return s ? s.getBoundingClientRect() : null; }
+  function normX(cx) { var r = sceneRect(); return r && r.width ? (cx - r.left) / r.width : null; }
+  function bind() {
+    var ids = ['pdPet', 'pdBPet', 'pdPPet', 'pdGPet', 'pdBedPet'];
+    pet = null;
+    for (var i = 0; i < ids.length; i++) { var el = document.getElementById(ids[i]); if (el) { pet = el; break; } }
+    if (!pet) { sh = null; ballEl = null; return; }
+    sh = pet.querySelector('.pd-psh') || pet.querySelector('.pd-gsh');
+    ballEl = document.getElementById('pdBall') || document.querySelector('.pd-ball');
+    var l = parseFloat(pet.style.left);
+    x = isFinite(l) ? l / 100 : 0.5;
+    act = 'idle'; nextAct = rnd(0.6, 1.4); spd = 0;
   }
-  function drop() { wish = null; clearPulse(); }
-  function tire(v) {
-    fatigue = clamp(fatigue + v, 0, 100);
-    if (state) { state.add('energy', -v * 0.22); }
+  function ballX() {
+    if (PD.world && PD.world.ball) { return PD.world.ball().x; }
+    if (!ballEl || !ballEl.parentNode) { ballEl = document.getElementById('pdBall') || document.querySelector('.pd-ball'); }
+    var r = sceneRect();
+    if (!ballEl || !r || !r.width) { return null; }
+    var b = ballEl.getBoundingClientRect();
+    return (b.left - r.left + b.width / 2) / r.width;
   }
-  function winded() {
-    set('winded', rnd(9, 14)); mood('content'); restT = dur; chain = 0;
-    if (rig) { rig.pose({ rx: 9, ry: 15, sx: 1.08, sy: 0.88, pl: -24, plY: 7, pr: 26, prY: 7, hl: -22, hrr: 22, tr: -12 }); }
-    say(pick(SAY.winded), 3.6);
-    if (world) { world.setBallBusy(false); }
+  function bflyX() {
+    if (!PD.butterfly || !PD.butterfly.stats) { return null; }
+    var st = PD.butterfly.stats();
+    return st && st.built && typeof st.x === 'number' ? st.x : null;
   }
-
-  function place() {
-    if (!pet || !world) { return; }
-    var p = world.project(cat.x, cat.z), top = p.top;
-    if (lift && scene) { top -= lift / Math.max(1, scene.clientHeight) * 100; }
-    pet.style.left = p.left + '%';
-    pet.style.top = top + '%';
-    pet.style.transform = 'translate(-50%,-100%) scale(' + p.scale.toFixed(3) + ')';
-    pet.style.zIndex = p.layer;
-    world.setCatPos(cat.x, cat.z);
-    if (zzz && scene) {
-      var r = pet.getBoundingClientRect(), h = scene.getBoundingClientRect();
-      zzz.style.left = (r.left - h.left + r.width * 0.70) + 'px';
-      zzz.style.top = (r.top - h.top - 4) + 'px';
-    }
+  function goWalk(nx, next) {
+    var b = bounds(roomMode());
+    from = x; tx = clamp(nx, b[0], b[1]);
+    act = 'walk'; t = 0; spd = 0; target = next || 'idle';
   }
-
-  function wantFood() {
-    var b = world.bowl();
-    if (world.foodState() === 'empty') {
-      wish = 'food'; wishTxt = pick(SAY.empty); wishAge = 0; wishNext = rnd(8, 11);
-      clearPulse(); pulse('jar', true); say(wishTxt, 3.4);
-      go(b.x + 0.12, b.z, 'askFood');
-    } else {
-      wish = 'food'; wishTxt = pick(SAY.hungry); wishAge = 0; wishNext = rnd(8, 11);
-      clearPulse(); pulse('bowl', true); say(wishTxt, 3.4);
-      go(b.x + 0.10, b.z, 'eat');
-    }
+  function goJump(high) {
+    var b = bounds(roomMode());
+    act = 'jump'; t = 0; dur = high ? 0.72 : 0.55;
+    from = x; tx = clamp(x + rnd(-0.07, 0.07), b[0], b[1]);
+    setMood('playful', 1.2);
   }
-  function wantPlay() {
-    wish = 'play'; wishTxt = pick(SAY.play); wishAge = 0; wishNext = rnd(8, 11);
-    clearPulse(); pulse('ball', true); say(wishTxt, 3.4);
-    var b = world.ball(); go(clamp(b.x - 0.10, 0.09, 0.91), b.z, 'idle');
+  function goPounce(nx) {
+    var b = bounds(roomMode());
+    act = 'pounce'; t = 0; dur = 0.62;
+    from = x; tx = clamp(nx, b[0], b[1]);
+    setMood('hunting', 1.2);
+    say(pick(['Мяч! Мой!', 'Догоню!', 'Прыг!']), 1.5);
   }
-  function belly() {
-    drop(); set('belly', rnd(9, 13)); mood('content');
-    wish = 'belly'; wishTxt = pick(SAY.belly); wishAge = 0; wishNext = rnd(8, 11);
-    if (rig) { rig.pose({ rx: -13, ry: 15, sx: 1.12, sy: 0.82, pl: -46, plY: -14,
-      pr: 46, prY: -14, hl: -30, hrr: 30, bs: 1.2, tr: -30 }); }
-    say(wishTxt, 3.6);
+  function setMood(m, hold) { if (face && face.setMood) { face.setMood(m, hold || 1.6); } moodHold = hold || 1.6; }
+  function microStart(kind) {
+    microKind = kind; micro = 0; act = 'micro';
+    dur = kind === 'yawn' ? 1.5 : kind === 'stretch' ? 1.3 : kind === 'zoom' ? 0.9 : rnd(0.5, 0.9);
+    if (kind === 'alert') { setMood('curious', 1.4); }
+    if (kind === 'yawn') { setMood('sleepy', 1.6); }
+    if (kind === 'bow') { setMood('playful', 1.4); }
   }
-  function rub() {
-    drop(); set('rub', rnd(2.6, 3.6)); mood('affection');
-    if (rig) { rig.pose({ rx: -13, ry: 15, sx: 1.14, sy: 0.8, pl: -58, plY: -18,
-      pr: 58, prY: -18, hl: -42, hrr: 42, bs: 1.24 }); }
-    say(pick(['Муррр… ещё…', 'Мур-мур-муррр!', 'Как хорошо… муррр']), 2.8);
-    if (fx && pet) { fx.burstAt(pet, 'heart', 4); }
-    if (state) { state.care(); }
-  }
-  function eat() {
-    if (world.foodState() === 'empty') { wantFood(); return; }
-    drop(); set('eat', rnd(2.8, 3.6)); mood('eating');
-    world.meal();
-    say(pick(['Ням! Вкусно!', 'М-м-м…', 'Муррр, спасибо!']), 2.5);
-  }
-
-  function batNear() {
-    var b = world.ball();
-    set('bat', 0.46, { side: b.x >= cat.x ? 1 : -1 });
-    mood('playful'); look(b.x, b.z);
-    batCool = rnd(2.0, 3.6) * (1 + fatigue / 45);
-    tire(5);
-    if (world) { world.setBallBusy(true); }
-  }
-  function chase(x, z, deep) {
-    if (world) { world.setBallBusy(true); }
-    drop(); mood('playful');
-    if (Math.random() < 0.4) { say(pick(SAY.chase), 1.5); }
-    chaseCool = rnd(1.8, 3.4) * (1 + fatigue / 40);
-    chain++;
-    go(clamp(x - 0.08, 0.09, 0.91), z, 'crouch', { n: 0, deep: !!deep });
-  }
-  function feign(x, z) {
-    set('feign', rnd(1.1, 2.0)); mood('curious'); look(x, z);
-    if (rig) { rig.pose({ sy: 0.94, ry: 4, tt: 4, tr: -6 }); }
-    data = { x: x, z: z };
-  }
-  function refuse() {
-    set('refuse', rnd(8, 12)); mood('content'); ignore = dur;
-    if (rig) { rig.pose({ rx: 11, ry: 14, sx: 1.06, sy: 0.9, pl: -22, plY: 6, pr: 24, prY: 6, hl: -20, hrr: 20, tr: -14 }); }
-    say(pick(SAY.refuse), 4.2);
-    if (world) { world.setBallBusy(false); }
-  }
-
-  function tired() {
-    if (busy() || act === 'sleep') { return; }
-    drop(); mood('sleepy'); say(pick(SAY.tired), 3.0);
-    var s = world.bedSeat();
-    set('toBed', 0); go(s.x, s.z, 'curl');
-  }
-  function curl() {
-    set('curl', 1.3); mood('asleep');
-    var s = world.bedSeat();
-    cat.x = s.x; cat.z = s.z;
-    if (world) { world.carryBall(false); world.setBallBusy(false); }
-    emit('sleep', {});
-  }
-  function sleepNow() {
-    set('sleep', rnd(15, 26)); mood('asleep');
-    say('Я хочу спать...', 2.5);
-    if (clock) { clock.after('brain:zzz', function () { if (zzz) { zzz.classList.add('on'); } }, 2500); }
-  }
-  function wake(gentle) {
-    if (clock) { clock.cancel('brain:zzz'); }
-    if (zzz) { zzz.classList.remove('on'); }
-    emit('wake', {}); lift = 0; fatigue = 0; chain = 0;
-    set('wake', rnd(1.1, 1.7)); mood('sleepy');
-    if (rig) { rig.pose({ rx: 0, ry: 4, sx: 1, sy: 0.95, pl: -18, plY: 8, pr: 18, prY: 8, hl: -10, hrr: 10, tr: 14 }); }
-    say(gentle ? pick(['Ой… я тут!', 'Проснулся, привет!']) : pick(['Выспался!', 'Как хорошо поспал!']), 2.3);
-  }
-  function offer() {
-    set('offer', rnd(2.2, 3.2)); mood('happy');
-    if (world) { world.placeBallFront(); world.setBallBusy(false); }
-    rest(); say(pick(SAY.back), 2.8);
-    if (fx && pet) { fx.burstAt(pet, 'heart', 3); }
-    if (state) { state.care(); }
-  }
-  function abort() {
-    if (act === 'sleep' || act === 'curl') { wake(true); return; }
-    if (act === 'idle' || act === 'pet' || act === 'refuse' || act === 'winded') { return; }
-    if (clock) { clock.cancel('brain:zzz'); }
-    if (zzz) { zzz.classList.remove('on'); }
-    if (world) { world.setBallBusy(false); }
-    lift = 0; drop(); mood('curious', 1.6); idle();
-  }
-  function micro() {
-    var k = pick(['groom', 'stretch', 'watch', 'sniff', 'flop', 'shift']);
-    if (k === 'groom') { set('groom', rnd(1.9, 2.6)); mood('content'); if (rig) { rig.pose({ pl: -70, plY: -42, ry: 4 }); } }
-    else if (k === 'stretch') { set('stretch', rnd(1.8, 2.4)); mood('sleepy'); if (rig) { rig.pose({ sy: 0.9, ry: 8, pl: -16, plY: 8, pr: 16, prY: 8, tr: 16 }); } }
-    else if (k === 'watch') { set('watch', rnd(2.0, 3.0)); mood('curious'); }
-    else if (k === 'sniff') { set('sniff', rnd(1.4, 2.0)); mood('curious'); }
-    else if (k === 'shift') { set('shift', rnd(1.0, 1.7)); mood('idle'); if (rig) { rig.pose({ lean: rnd(-4, 4), ry: rnd(-1, 2) }); } }
-    else { set('flop', rnd(2.0, 3.0)); mood('content'); if (rig) { rig.pose({ rx: 12, ry: 15, sy: 0.94, pl: -20, pr: 20 }); } }
-  }
-  function crouch(n) { set('crouch', 0.8, { n: n || 0 }); mood('playful'); if (world) { world.setBallBusy(true); } }
-
-  /* внимание к клубку с учётом усталости */
-  function ballAwareness(dt) {
-    if (batCool > 0) { batCool -= dt; }
-    if (chaseCool > 0) { chaseCool -= dt; }
-    if (restT > 0) { restT -= dt; }
-    fatigue = clamp(fatigue - dt * 1.7, 0, 100);
-    if (!world || busy() || ignore > 0 || act === 'refuse' || act === 'winded') { return; }
-    if (state && state.isTired()) { return; }
-    if (fatigue > 58 && (act === 'idle' || act === 'feign')) { winded(); return; }
-    var b = world.ball();
-    if (b.busy && act !== 'idle' && act !== 'feign') { return; }
-    var d = Math.abs(b.x - cat.x) + Math.abs(b.z - cat.z);
-    var free = act === 'idle' || act === 'feign' || act === 'watch' || act === 'sniff' || act === 'shift';
-    if (!free) { return; }
-    if (d < 0.22 && batCool <= 0 && fatigue < 70) { batNear(); return; }
-    if (b.speed > 0.09 && chaseCool <= 0 && chain < 4 && fatigue < 62) {
-      if (Math.random() < 0.7) { chase(b.x, b.z, b.z > 0.55); }
-      else { feign(b.x, b.z); chaseCool = rnd(1.2, 2.2); }
+  function choose() {
+    var mode = roomMode();
+    var bx = ballX(), fx2 = bflyX();
+    var st = state ? state.get() : null;
+    var e = emo();
+    if (e === 'sad' || e === 'cry') {
+      if (Math.random() < 0.6) { act = 'sit'; t = 0; dur = rnd(2.4, 4); }
+      else if (Math.random() < 0.5) { act = 'groom'; t = 0; dur = rnd(1.6, 2.6); }
+      else { goWalk(rnd(0.26, 0.5), 'idle'); }
       return;
     }
-    if (chain >= 4 && b.settled) { chain = 0; chaseCool = rnd(3.5, 6); }
+    if (st && st.needs.hunger < 28 && e !== 'cry' && PD.world && PD.world.bowl && PD.world.bowl().food > 0.05 && mode === 'kitchen') {
+      goWalk(PD.world.bowl().x + 0.07, 'eat'); return;
+    }
+    if (st && st.needs.energy < 18) { act = 'sleep'; t = 0; dur = 20; setMood('asleep'); say('Баиньки…', 2); return; }
+    if (mode !== 'bed' && ballCool <= 0 && bx != null && Math.abs(bx - x) > 0.04) { goPounce(bx); return; }
+    if (mode !== 'bed' && fx2 != null && Math.abs(fx2 - x) < 0.26 && Math.random() < 0.4) { act = 'stalk'; t = 0; dur = rnd(0.7, 1.1); setMood('hunting', 1.2); return; }
+    var r = Math.random();
+    if (r < 0.42) { goWalk(rnd(0.24, 0.86), 'idle'); }
+    else if (r < 0.54) { goJump(Math.random() < 0.4); say(pick(['Вверх!', 'Хоп!']), 1.1); }
+    else if (r < 0.68) { microStart(pick(['ear', 'tail', 'shift', 'look', 'alert'])); }
+    else if (r < 0.76) { microStart('yawn'); }
+    else if (r < 0.84) { microStart('stretch'); }
+    else if (r < 0.90) { microStart('bow'); }
+    else if (r < 0.96) { act = 'groom'; t = 0; dur = rnd(1.6, 2.6); setMood('content', 2); }
+    else { microStart('zoom'); }
   }
-
-  function step(dt, nowT) {
-    if (!live || !world) { return; }
-    if (state) { state.decay(dt); }
+  function batBall() {
+    if (PD.world) {
+      var dir = (PD.world.ball().x >= x) ? 1 : -1;
+      PD.world.nudgeBall(dir * 0.9, -0.35);
+      PD.world.ejectBall();
+    }
+    if (core) { core.emit('ball:bat', { x: x }); }
+    if (PD.audio) { PD.audio.play('pop'); }
+    if (fx && pet) { fx.burstAt(pet, 'star', 3); }
+    if (state) { state.add('fun', 5); }
+    ballCool = rnd(6, 10);
+  }
+  function step(dt, nowParam) {
+    var now = (typeof nowParam === 'number' && isFinite(nowParam)) ? nowParam : (performance.now() / 1000);
+    if (!isFinite(dt) || dt <= 0) { dt = lastNow ? clamp(now - lastNow, 0.001, 0.05) : 0.016; }
+    lastNow = now;
+    var mode = roomMode();
+    if (mode === 'skip') { act = 'idle'; return; }
+    if (!pet || !pet.parentNode) { bind(); if (!pet) { return; } }
     t += dt;
-    if (cool > 0) { cool -= dt; }
-    if (ignore > 0) { ignore -= dt; }
-    if (wish) { wishAge += dt; if (wishAge > wishNext) { wishAge = 0; wishNext = rnd(8, 11); say(wishTxt, 3.2); } }
-    ballAwareness(dt);
+    if (moodHold > 0) { moodHold -= dt; }
+    if (ballCool > 0) { ballCool -= dt; }
+    if (interestTtl > 0) { interestTtl -= dt; if (interestTtl <= 0) { interest = null; } }
+    if (PD.world && PD.world.setCatPos) { PD.world.setCatPos(x, 0.15); }
+    var bx = ballX();
+    if (bx != null && ballLastX != null && Math.abs(bx - ballLastX) > 0.003 && ballCool <= 0 && !upset()) {
+      interest = bx; interestTtl = 2.2;
+      if (calmState()) { nextAct = Math.min(nextAct, 0.15); }
+    }
+    ballLastX = bx;
+    var fx2 = bflyX();
+    if (fx2 != null && Math.abs(fx2 - x) < 0.3 && interest == null && !upset()) { interest = fx2; interestTtl = 0.6; }
+    var m = PD.care ? PD.care.mood() : 'ok';
+    var slow = upset() ? 0.6 : 1;
+    var motion = reduced ? 0 : 1;
+    patrol -= dt;
+    if (patrol <= 0 && calmState() && !upset()) { patrol = rnd(4, 8); goWalk(rnd(bounds(mode)[0], bounds(mode)[1]), 'idle'); }
+    if (upset() && (act === 'pounce' || act === 'bat' || act === 'stalk' || act === 'jump' || act === 'eat')) { act = 'sit'; t = 0; dur = 2; }
 
-    switch (act) {
-      case 'idle':
-        if (cool <= 0 && !wish) {
-          if (state && state.isTired()) { tired(); }
-          else if (state && state.isHungry() && Math.random() < 0.7) { wantFood(); }
-          else if (state && state.isBored() && fatigue < 45 && Math.random() < 0.35) { wantPlay(); }
-          else if (state && state.get().bond > 24 && Math.random() < 0.28) { belly(); }
-          else { micro(); }
-          cool = rnd(1.0, 2.8);
-        }
-        break;
-
-      case 'walk': {
-        var dx = dest.x - cat.x, dz = dest.z - cat.z, dist = Math.abs(dx) + Math.abs(dz);
-        var run = data && data.next === 'crouch';
-        var want = run ? 0.44 : 0.27;
-        var target = Math.min(want, dist * 2.4);
-        spd += (target - spd) * (1 - Math.pow(0.004, dt));
-        if (run) { tire(dt * 3.2); }
-        if (dist < 0.015 || (spd < 0.004 && dist < 0.05)) {
-          cat.x = dest.x; cat.z = dest.z; spd = 0;
-          var nx = data.next;
-          if (nx === 'eat') { eat(); }
-          else if (nx === 'askFood') { set('askFood', rnd(4, 7)); mood('curious'); pulse('jar', true); }
-          else if (nx === 'crouch') { crouch((data.d && data.d.n) || 0); }
-          else if (nx === 'curl') { curl(); }
-          else if (nx === 'offer') { offer(); }
-          else { idle(); }
-        } else {
-          facing = dx > 0 ? 1 : (dx < 0 ? -1 : facing);
-          var m = Math.min(spd * dt, dist);
-          cat.x += dx / dist * m; cat.z += dz / dist * m;
-          phase += dt * (6 + spd * 34);
-          var a = Math.sin(phase), b2 = Math.sin(phase + Math.PI);
-          if (rig) {
-            rig.pose({ ry: -Math.abs(Math.sin(phase * 2)) * 4.6, lean: facing * (2.5 + spd * 9),
-              pl: a * 24, plY: -Math.max(0, a) * 8, pr: b2 * 24, prY: -Math.max(0, b2) * 8,
-              hl: b2 * 26, hrr: a * 26, tr: -facing * (8 + spd * 14), sx: 1 + spd * 0.03, sy: 1 - spd * 0.02 });
-          }
-          if (phase > stepAt) {
-            stepAt = phase + Math.PI;
-            if (fx && pet && spd > 0.2) { fx.burstAt(pet, 'dust', 2); }
-          }
-          look(dest.x, dest.z);
-        }
-        break; }
-
-      case 'bat': {
-        var s = data.side, u = t / dur;
-        var swing = Math.sin(Math.min(1, u * 1.6) * Math.PI);
+    if (act === 'idle') {
+      if (rig) {
+        rig.pose({ rx: 0, lean: 0, sx: 1, sy: 1 + Math.sin(now * 1.9) * 0.016 * motion,
+          ry: Math.sin(now * 1.9) * 2.4 * motion, pl: 0, pr: 0, plY: 0, prY: 0, hl: 0, hrr: 0,
+          tr: Math.sin(now * 1.1) * 8 * motion, tt: Math.sin(now * 2.3) * 3 * motion,
+          hr: 0, hx: 0, hy: 0, el: 0, er: 0 });
+      }
+      nextAct -= dt;
+      if (nextAct <= 0) { nextAct = rnd(0.8, 2); choose(); }
+    } else if (act === 'micro') {
+      micro += dt;
+      var p = clamp(micro / dur, 0, 1), s = Math.sin(p * Math.PI);
+      if (microKind === 'ear') { rig.pose({ el: -14 * s, er: 4 * s, hr: 3 * s }); }
+      else if (microKind === 'tail') { rig.pose({ tr: -30 * s, tt: 8 * s }); }
+      else if (microKind === 'shift') { rig.pose({ lean: 4 * s, sx: 1 + 0.03 * s, pl: -6 * s, pr: 6 * s }); }
+      else if (microKind === 'look') { rig.pose({ hx: 10 * Math.sin(p * Math.PI * 2), hr: 6 * Math.sin(p * Math.PI * 2) }); }
+      else if (microKind === 'alert') { rig.pose({ el: -18 * s, er: -18 * s, hy: -6 * s, sy: 1 + 0.05 * s, tr: 6 * s }); }
+      else if (microKind === 'yawn') { rig.pose({ hy: 6 * s, hr: -4 * s, sy: 1 + 0.04 * s, pl: -8 * s, pr: 8 * s }); }
+      else if (microKind === 'stretch') { rig.pose({ ry: -10 * s, sy: 1 + 0.1 * s, sx: 1 - 0.06 * s, pl: -30 * s, plY: -6 * s, pr: 10 * s, hl: -14 * s, hrr: 10 * s, tr: 14 * s }); }
+      else if (microKind === 'bow') { rig.pose({ ry: 10 * s, sy: 0.9, pl: -34 * s, plY: -4 * s, pr: 6 * s, hl: -10 * s, hrr: 16 * s, tr: -20 * s }); }
+      else if (microKind === 'zoom') {
+        var b = bounds(mode);
+        x = clamp(x + Math.sin(now * 22) * 0.012 * motion, b[0], b[1]);
+        rig.pose({ ry: -Math.abs(Math.sin(now * 20)) * 6, lean: Math.sin(now * 20) * 5, pl: Math.sin(now * 24) * 30, pr: Math.sin(now * 24 + Math.PI) * 30, tr: Math.sin(now * 18) * 20 });
+        if (fx && motion && Math.random() < dt * 8) { fx.burstAt(pet, 'dust', 1); }
+      }
+      if (p >= 1) { act = 'idle'; nextAct = rnd(0.6, 1.6); rig.pose({ el: 0, er: 0, hr: 0, hx: 0, hy: 0, lean: 0, tr: 0, tt: 0, pl: 0, pr: 0, plY: 0, prY: 0, sy: 1, sx: 1, ry: 0, hl: 0, hrr: 0 }); }
+    } else if (act === 'walk') {
+      var dd = tx - x, dist = Math.abs(dd);
+      if (dist < 0.015) {
+        x = tx; spd = 0;
+        if (target === 'eat') { act = 'eat'; t = 0; dur = 2.2; setMood('eating', 2.4); say('Ням-ням…', 1.6); }
+        else { act = 'idle'; nextAct = rnd(0.6, 1.8); }
+      } else {
+        var top = 0.30 * slow;
+        spd += (top - spd) * (1 - Math.pow(0.004, dt));
+        x += Math.sign(dd) * Math.min(spd * dt, dist);
+        phase += dt * (7 + spd * 40) * motion;
+        var a = Math.sin(phase), b2 = Math.sin(phase + Math.PI);
         if (rig) {
-          if (s > 0) { rig.pose({ pr: -78 * swing, prY: -26 * swing, pl: 6, lean: 3 * swing, ry: 2 }); }
-          else { rig.pose({ pl: 78 * swing, plY: -26 * swing, pr: -6, lean: -3 * swing, ry: 2 }); }
+          rig.pose({ rx: 0, ry: -Math.abs(Math.sin(phase * 2)) * 6 * motion,
+            lean: Math.sign(dd) * (2 + spd * 9), sx: 1 + spd * 0.03, sy: 1 - spd * 0.02,
+            pl: a * 34, plY: -Math.max(0, a) * 12, pr: b2 * 34, prY: -Math.max(0, b2) * 12,
+            hl: b2 * 30, hrr: a * 30, tr: -Math.sign(dd) * (9 + spd * 16), tt: 0,
+            hy: Math.sin(phase * 2) * 1.5 * motion });
         }
-        if (u > 0.45 && !data.hit) {
-          data.hit = true;
-          world.nudgeBall(s * rnd(0.32, 0.55), rnd(-0.08, 0.12));
-          if (state) { state.add('fun', 8); state.care(); }
-          if (fx && pet) { fx.burstAt(pet, 'star', 2); }
-          if (Math.random() < 0.45) { say(pick(SAY.bat), 1.3); }
-        }
-        if (t >= dur) { world.setBallBusy(false); rest(); idle(); chaseCool = rnd(0.8, 1.6); }
-        break; }
-
-      case 'feign':
-        if (rig) { rig.pose({ sy: 0.94 + Math.sin(t * 3) * 0.012, tt: 4 + Math.sin(t * 8) * 2 }); }
-        if (data) { look(data.x, data.z); }
-        if (t >= dur) {
-          if (Math.random() < 0.45 && fatigue < 55) { chase(data.x, data.z, data.z > 0.55); }
-          else { idle(); }
-        }
-        break;
-
-      case 'winded':
-        if (rig) { rig.pose({ ry: 15 + Math.sin(nowT * 2.4) * 2.2, sy: 0.88 + Math.sin(nowT * 2.4) * 0.02, tr: -12 + Math.sin(t * 1.4) * 4 }); }
-        if (t >= dur) { fatigue = 12; chain = 0; mood('idle'); idle(); say('Отдышался. Ну что, ещё?', 2.6); }
-        break;
-
-      case 'refuse':
-        if (rig) { rig.pose({ ry: 14 + Math.sin(nowT * 1.1) * 1.2, tr: -14 + Math.sin(t * 1.6) * 5 }); }
-        if (t >= dur) { ignore = 0; mood('idle'); idle(); say('Ну что, поиграем?', 2.4); }
-        break;
-
-      case 'askFood': if (t >= dur) { idle(); } break;
-
-      case 'eat': {
-        if (rig) { rig.pose({ ry: 5, sx: 1.01, sy: 0.98 }); }
-        world.nudgeBowl(-0.006 * Math.abs(Math.sin(t * 4)));
-        if (state) { state.add('hunger', dt * 15); }
-        if (fx && pet && Math.random() < dt * 5) { fx.burstAt(pet, 'crumb', 1); }
-        if (t >= dur) {
-          mood('content', 2.4); idle();
-          if (state) { state.care(); }
-          say('Муррр… наелся!', 2.2);
-        }
-        break; }
-
-      case 'crouch':
-        if (rig) { rig.pose({ rx: Math.sin(t * 21) * 4.5, sy: 0.85, ry: 9, tt: 7 }); }
-        var bq = world.ball(); look(bq.x, bq.z);
-        if (face) { face.excite(dt * 0.5); }
-        if (t >= dur) {
-          set('pounce', 0.5, { f: cat.x, fz: cat.z, tx: clamp(bq.x - 0.07, 0.09, 0.91), tz: bq.z, n: (data && data.n) || 0 });
-          mood('playful'); tire(9);
-          if (fx && pet) { fx.burstAt(pet, 'dust', 5); }
-        }
-        break;
-
-      case 'pounce': {
-        var p = Math.min(1, t / dur), A = data;
-        cat.x = A.f + (A.tx - A.f) * p; cat.z = A.fz + (A.tz - A.fz) * p;
-        if (rig) { rig.pose({ ry: -Math.sin(p * Math.PI) * 32, sy: 1.07, sx: 0.95,
-          pl: -42, plY: -15, pr: -42, prY: -15, hl: 28, hrr: 28, tr: -20, tt: 0 }); }
-        if (p >= 1) {
-          set('bat2', 0.34, { n: A.n });
-          if (Math.random() < 0.3) { world.sendBallDeep(); }
-          else { world.nudgeBall(facing * rnd(0.35, 0.6), rnd(-0.1, 0.15)); }
-          if (state) { state.add('fun', 16); }
-          if (fx && pet) { fx.burstAt(pet, 'star', 3); }
-          say(pick(['Поймал!', 'Хи-хи!', 'Мой клубок!']), 1.6);
-        }
-        break; }
-
-      case 'bat2':
-        if (rig) { rig.pose({ pr: -70 + Math.sin(t * 22) * 20, prY: -24 }); }
-        if (t >= dur) {
-          var nn = (data && data.n) || 0, q = world.ball();
-          if (nn < 2 && q.speed > 0.03 && fatigue < 55 && chain < 4) {
-            go(clamp(q.x - 0.08, 0.09, 0.91), q.z, 'crouch', { n: nn + 1 });
-          } else {
-            world.setBallBusy(false); mood('content', 2.4); idle();
-            chaseCool = rnd(2.5, 4.5); chain = 0;
-            if (state) { state.care(); }
-            say('Наигрался… муррр', 2.3);
-          }
-        }
-        break;
-
-      case 'belly':
-        if (rig) { rig.pose({ pl: -46 + Math.sin(t * 3) * 8, pr: 46 + Math.sin(t * 3 + 1) * 8,
-          hl: -30 + Math.sin(t * 2.2) * 10, hrr: 30 + Math.sin(t * 2.6) * 10, bs: 1.2 + Math.sin(t * 2) * 0.03 }); }
-        if (t >= dur) { drop(); mood('idle'); idle(); say('Полежу ещё…', 2.2); }
-        break;
-
-      case 'rub':
-        if (rig) { rig.pose({ hl: -42 + Math.sin(t * 16) * 16, hrr: 42 + Math.sin(t * 16 + 2) * 16, bs: 1.24 + Math.sin(t * 7) * 0.04 }); }
-        if (fx && pet && Math.random() < dt * 2) { fx.burstAt(pet, 'heart', 1); }
-        if (t >= dur) { mood('content', 2); idle(); say('Муррр… спасибо!', 2.3); }
-        break;
-
-      case 'curl': {
-        var st2 = world.bedSeat(), u2 = Math.min(1, t / dur);
-        var ease = 1 - Math.pow(1 - u2, 3);
-        lift = st2.lift * ease;
-        if (rig) { rig.pose({ rx: 3 * ease, ry: 10 * ease, sx: 1 + 0.16 * ease, sy: 1 - 0.28 * ease,
-          pl: -30 * ease, plY: 10 * ease, pr: 30 * ease, prY: 10 * ease,
-          hl: -40 * ease, hrr: 40 * ease, tr: -74 * ease, bs: 1 + 0.06 * ease }); }
-        if (u2 >= 1) { sleepNow(); }
-        break; }
-
-      case 'sleep':
-        if (rig) { rig.pose({ sy: 0.72 + Math.sin(nowT * 1.05) * 0.02, sx: 1.16 }); }
-        if (t >= dur) { wake(false); }
-        break;
-
-      case 'wake':
-        if (rig) { rig.pose({ sy: 0.95 + Math.sin(t * 5) * 0.03, sx: 1.02, tr: 14 + Math.sin(t * 9) * 6 }); }
-        lift = Math.max(0, lift - dt * 40);
-        if (t >= dur) {
-          lift = 0;
-          if (Math.random() < 0.45) { world.carryBall(true); go(world.FRONT.x, world.FRONT.z, 'offer'); }
-          else { idle(); }
-        }
-        break;
-
-      case 'offer':
-        if (rig) { rig.pose({ sy: 1 + Math.sin(nowT * 2.2) * 0.012, tr: Math.sin(t * 6) * 8 }); }
-        if (t >= dur) { world.carryBall(false); mood('idle'); idle(); }
-        break;
-
-      case 'pet':
-        if (rig) { rig.pose({ sy: 1.02, ry: -2, lean: Math.sin(t * 4) * 2 }); }
-        if (t >= dur) { idle(); if (wish) { say(wishTxt, 2.8); } }
-        break;
-
-      default:
-        if (act === 'groom' && rig) { rig.pose({ pl: -70 + Math.sin(t * 12) * 10 }); }
-        else if (act === 'sniff' && rig) { rig.pose({ ry: 4 + Math.sin(t * 14) * 2 }); }
-        else if (act === 'flop' && rig) { rig.pose({ rx: 12 + Math.sin(t * 1.4) * 1.5 }); }
-        if (t >= dur) { idle(); }
-        break;
+        if (fx && motion && phase > lastPh + Math.PI) { lastPh = phase; fx.burstAt(pet, 'dust', 1); }
+      }
+    } else if (act === 'eat') {
+      if (rig) { rig.pose({ ry: 6, hy: 4, pl: -6, pr: 6, plY: 2, prY: 2, hl: -8, hrr: 8, tr: -14, sy: 0.96, sx: 1.02 }); }
+      if (face) { face.setMood('eating'); }
+      if (t >= dur) {
+        if (PD.world && PD.world.meal) { PD.world.meal(); }
+        if (state) { state.add('hunger', 30); state.care(); }
+        act = 'idle'; nextAct = rnd(0.8, 1.6); setMood('content', 2);
+      }
+    } else if (act === 'jump') {
+      var u2 = clamp(t / dur, 0, 1);
+      var arc = Math.sin(u2 * Math.PI);
+      var squash = u2 < 0.16 ? (0.16 - u2) / 0.16 : (u2 > 0.86 ? (u2 - 0.86) / 0.14 : 0);
+      x = from + (tx - from) * u2;
+      if (rig) {
+        rig.pose({ rx: 0, ry: -arc * 52 * motion, sy: 1 + arc * 0.1 - squash * 0.14,
+          sx: 1 - arc * 0.06 + squash * 0.1, lean: 0,
+          pl: -40 * arc, plY: -14 * arc, pr: -40 * arc, prY: -14 * arc,
+          hl: 24 * arc, hrr: 24 * arc, tr: -18 * arc, tt: 0, hy: -6 * arc });
+      }
+      if (sh) { sh.style.transform = 'translateX(-50%) scale(' + (1 - arc * 0.4).toFixed(2) + ')'; sh.style.opacity = (1 - arc * 0.5).toFixed(2); }
+      if (u2 >= 1) { act = 'land'; t = 0; dur = 0.24; if (fx && motion) { fx.burstAt(pet, 'dust', 4); } if (core) { core.emit('cat:jump', {}); } }
+    } else if (act === 'land') {
+      var q = clamp(1 - t / dur, 0, 1);
+      if (rig) { rig.pose({ rx: 0, ry: 2 * q, sy: 1 - 0.1 * q, sx: 1 + 0.08 * q, pl: -6 * q, pr: 6 * q, plY: 0, prY: 0, hl: 0, hrr: 0, tr: 0 }); }
+      if (sh) { sh.style.transform = 'translateX(-50%) scale(1)'; sh.style.opacity = 1; }
+      if (t >= dur) { act = 'idle'; nextAct = rnd(0.6, 1.6); setMood('idle', 1.4); }
+    } else if (act === 'pounce') {
+      var u3 = clamp(t / dur, 0, 1);
+      var arc2 = Math.sin(u3 * Math.PI);
+      x = from + (tx - from) * u3;
+      if (rig) {
+        rig.pose({ rx: 0, ry: -arc2 * 40 * motion, sy: 1 + arc2 * 0.08, sx: 1 - arc2 * 0.05,
+          lean: Math.sign(tx - from) * 6 * arc2, pl: -52 * arc2, plY: -16 * arc2, pr: -30 * arc2, prY: -10 * arc2,
+          hl: 20 * arc2, hrr: 30 * arc2, tr: -24 * arc2 });
+      }
+      if (sh) { sh.style.transform = 'translateX(-50%) scale(' + (1 - arc2 * 0.35).toFixed(2) + ')'; }
+      if (u3 >= 1) { act = 'bat'; t = 0; dur = 0.42; batBall(); }
+    } else if (act === 'bat') {
+      var w = Math.sin(t * 26);
+      if (rig) { rig.pose({ rx: 0, ry: 3, lean: 4, pl: -20, pr: -64 + w * 22, prY: -18, hl: -10, hrr: 26, tr: -14 }); }
+      setMood('playful', 0.6);
+      if (t >= dur) { act = 'idle'; nextAct = rnd(0.7, 1.6); setMood('happy', 1.6); }
+    } else if (act === 'stalk') {
+      if (rig) { rig.pose({ rx: Math.sin(now * 20) * 3 * motion, ry: 9, sy: 0.85, sx: 1.03, pl: -12, pr: 12, plY: 4, prY: 4, hl: -8, hrr: 8, tr: -6, tt: 7, hy: -3 }); }
+      if (t >= dur) { goPounce(bflyX() != null ? bflyX() : x + 0.1); if (core) { core.emit('bfly:pounce', {}); } }
+    } else if (act === 'groom') {
+      var g = Math.sin(t * 9);
+      if (rig) { rig.pose({ rx: 0, ry: 3, lean: -2, pl: -74 + g * 12, plY: -44 + g * 6, pr: 6, prY: 0, hl: -10, hrr: 8, tr: -14 }); }
+      if (t >= dur) { act = 'idle'; nextAct = rnd(0.6, 1.6); setMood('content', 1.6); }
+    } else if (act === 'sit') {
+      if (rig) { rig.pose({ rx: 0, ry: 2 + Math.sin(now * 1.5) * 1.4 * motion, sx: 1.04, sy: 0.98, pl: -4, pr: 4, plY: 2, prY: 2, hl: -12, hrr: 12, tr: -22 + Math.sin(now * 0.8) * 7 * motion }); }
+      if (t >= dur) { act = 'idle'; nextAct = rnd(0.5, 1.4); }
+    } else if (act === 'sniff') {
+      if (rig) { rig.pose({ rx: 0, ry: 4 + Math.sin(now * 13) * 2 * motion, hy: 5, pl: -8, pr: 8, hl: -6, hrr: 6, tr: Math.sin(now * 2) * 8 }); }
+      if (t >= dur) { act = 'idle'; nextAct = rnd(0.6, 1.6); setMood('curious', 1.4); }
+    } else if (act === 'sleep') {
+      if (rig) { rig.pose({ rx: 0, ry: 10, sy: 0.82, sx: 1.12, pl: -20, pr: 20, plY: 6, prY: 6, hl: -30, hrr: 30, tr: -34, hy: 8, el: 10, er: 10 }); }
+      if (t >= dur) { if (state) { state.add('energy', 40); } act = 'idle'; nextAct = 0.6; setMood('sleepy', 2); if (core) { core.emit('wake', {}); } }
     }
-    place();
-  }
-
-  function tapPet() {
-    if (act === 'sleep' || act === 'curl') { wake(true); return; }
-    if (act === 'belly' || wish === 'belly' || act === 'rub') { rub(); return; }
-    if (act === 'refuse' || act === 'winded') {
-      ignore = 0; restT = 0; fatigue = Math.min(fatigue, 20);
-      mood('happy', 2); idle(); say('Ну ладно, давай клубок!', 2.4); return;
+    if (pet) {
+      pet.style.left = (x * 100).toFixed(2) + '%';
+      pet.style.transform = 'translateX(-50%)';
     }
-    if (busy()) { abort(); }
-    set('pet', rnd(1.8, 2.6)); mood('affection'); emit('pet', {});
-    say(pick(['Муррр…', 'Хи-хи, щекотно!', 'Ещё погладь…', 'Ты мой друг!']), 2.2);
-    if (fx && pet) { fx.burstAt(pet, 'heart', 3); }
-    if (state) { state.care(); }
-  }
-
-  function attach(o) {
-    if (!o || !o.pet || !world) { return false; }
-    scene = o.scene; pet = o.pet; bub = o.bubble; zzz = o.zzz;
-    pet.style.transformOrigin = '50% 100%';
-    live = true;
-    if (core) {
-      core.listen(pet, 'pointerdown', function (e) { e.stopPropagation(); tapPet(); });
-      core.on('ball:tap', function () {
-        if (busy() || ignore > 0 || act === 'winded') { return; }
-        var b = world.ball();
-        if (Math.abs(b.x - cat.x) + Math.abs(b.z - cat.z) < 0.22) { batNear(); }
-        else { chase(b.x, b.z, b.z > 0.55); }
-      });
-      core.on('ball:throw', function () {
-        if (!busy() && ignore <= 0 && act !== 'winded' && fatigue < 66) { var b = world.ball(); chase(b.x, b.z, b.z > 0.55); }
-      });
-      core.on('ball:hurled', function (d) { if (d.count >= 3 && !busy()) { refuse(); } });
-      core.on('ball:deep', function (d) { if (!busy() && ignore <= 0 && fatigue < 60) { chase(d.x, d.z, true); } });
-      core.on('bowl:tap', function () {
-        if (busy()) { return; }
-        if (world.foodState() === 'empty') { wantFood(); }
-        else if (state.isHungry()) { var b = world.bowl(); go(b.x + 0.10, b.z, 'eat'); }
-        else { mood('happy', 1.6); say('Сейчас не хочу кушать', 2); }
-      });
-      core.on('bowl:filled', function () {
-        pulse('jar', false);
-        if (act === 'askFood' || state.isHungry()) { var b = world.bowl(); drop(); go(b.x + 0.10, b.z, 'eat'); }
-        else { mood('happy', 1.8); say('Спасибо! Потом поем', 2.2); }
-      });
-      core.on('tired', tired);
-      core.on('hungry', function () { if (!busy() && !wish && Math.random() < 0.8) { wantFood(); } });
-      core.on('bored', function () { if (!busy() && !wish && ignore <= 0 && fatigue < 45 && Math.random() < 0.5) { wantPlay(); } });
-      core.on('world:touch', function (d) { if (d.front && act !== 'idle' && act !== 'pet' && act !== 'sleep') { abort(); } });
-      core.on('destroyed', destroy);
-      if (!frameId) { frameId = core.onFrame(step); }
+    if (face && calmState() && act !== 'sleep' && !upset()) {
+      var ix = interest != null ? interest : (bx != null ? bx : 0.5 + Math.sin(now * 0.3) * 0.3);
+      face.lookAt(ix, 0.5);
     }
-    place(); idle();
-    return true;
   }
-
-  function destroy() {
-    live = false;
-    if (core && frameId) { core.offFrame(frameId); frameId = 0; }
-    if (clock) { ['say', 'brain:zzz'].forEach(clock.cancel); }
-    clearPulse();
+  function rebind() { bind(); }
+  function onMove(e) { var nx = normX(e.clientX); if (nx == null) { return; } interest = nx; interestTtl = 1.6; }
+  function onTap(e) {
+    if (e.target && e.target.closest && e.target.closest('.pd-pet,.pd-bpet,.pd-ppet,.pd-gpet,.pd-parent,.pd-dr,.pd-item')) { return; }
+    var nx = normX(e.clientX);
+    if (nx == null) { return; }
+    interest = nx; interestTtl = 2.4;
+    if (calmState() && !upset() && Math.random() < 0.5) { goWalk(nx, 'idle'); setMood('curious', 1.6); }
   }
-
+  if (core) {
+    core.ready(function () { bind(); if (!frameId) { frameId = core.onFrame(step); } });
+    core.on('room:ready', rebind);
+    core.on('room:enter', rebind);
+    core.on('ball:throw', function () { if (ballCool > 0 || upset()) { return; } interest = ballX(); interestTtl = 2.5; if (calmState()) { nextAct = 0.1; } });
+    core.on('ball:move', function () { if (ballCool > 0 || upset()) { return; } interest = ballX(); interestTtl = 2; if (calmState()) { nextAct = Math.min(nextAct, 0.15); } });
+    core.on('ball:hop', function () { if (ballCool > 0 || upset()) { return; } interest = ballX(); interestTtl = 2; if (calmState()) { nextAct = Math.min(nextAct, 0.2); } });
+    core.on('ball:offered', function () { if (upset()) { return; } interest = ballX(); interestTtl = 2.5; if (calmState()) { nextAct = 0.1; } });
+    core.on('sleep', function () { act = 'sleep'; t = 0; dur = 20; say('Баиньки…', 2); });
+    core.on('wake', function () { act = 'idle'; nextAct = 0.6; setMood('idle', 1.4); });
+    core.on('pet', function () { setMood('affection', 2.2); nextAct = Math.max(nextAct, 1.2); });
+    core.on('reset', function () { x = 0.5; act = 'idle'; nextAct = 1; ballCool = 0; });
+    core.on('destroyed', function () { if (frameId) { core.offFrame(frameId); frameId = 0; } pet = null; });
+    core.listen(document, 'pointermove', onMove);
+    core.listen(document, 'pointerdown', onTap);
+  }
   PD.brain = {
-    attach: attach, destroy: destroy, wake: wake, abort: abort, isBusy: busy,
-    notice: function (x, z) { look(x, z); },
-    say: say,
     state: function () { return act; },
-    pos: function () { return { x: cat.x, z: cat.z, scale: world ? world.scaleAt(cat.z) : 1 }; },
-    stats: function () { return { act: act, wish: wish, fatigue: Math.round(fatigue), chain: chain,
-      spd: +spd.toFixed(2), x: +cat.x.toFixed(2), z: +cat.z.toFixed(2) }; }
+    isBusy: function () { return !calmState(); },
+    notice: function (nx) { if (upset()) { return; } interest = nx; interestTtl = 2; if (calmState()) { nextAct = Math.min(nextAct, 0.2); } },
+    attach: rebind,
+    destroy: function () { pet = null; act = 'idle'; },
+    stats: function () { return { act: act, x: +x.toFixed(2), spd: +spd.toFixed(2), mode: roomMode(), interest: interest, ballCool: +ballCool.toFixed(1) }; }
   };
 })();

@@ -1,0 +1,26 @@
+{
+ "lull-3.mp3": {
+  "source": "https://archive.org/download/21BrahmsDerSchmiedOp.194WiegenliedOp.494/21%20Brahms_%20Der%20Schmied%2C%20Op.%2019_4%20-%20Wiegenlied%2C%20Op.%2049_4.ogg",
+  "bytes": 1813795
+ },
+ "purr.mp3": {
+  "source": "https://archive.org/download/A63_20150605211205160/A63_20150605211205160_0.mp3",
+  "bytes": 941128
+ },
+ "meow.mp3": {
+  "source": "https://archive.org/download/4_20220910_202209/4.mp3",
+  "bytes": 61022
+ },
+ "pop.mp3": {
+  "source": "https://archive.org/download/acidplanet-audio-01453814/01453814.ogg",
+  "bytes": 7595970
+ },
+ "splash.mp3": {
+  "source": "https://archive.org/download/water-splash-sound-effect-free-clip-sounds-ambient-sounds/Water%20Splash%20Sound%20Effect%20%20Free%20Clip%20Sounds%20%20Ambient%20Sounds.mp3",
+  "bytes": 171291
+ },
+ "bell.mp3": {
+  "source": "https://archive.org/download/aporee_34323_39455/BellbeinghandrungintheundergroundHongdae.ogg",
+  "bytes": 4212856
+ }
+}
