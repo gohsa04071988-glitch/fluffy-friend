@@ -1,15 +1,17 @@
  /* ============================================================
    Пушистый Друг · pd_selfcheck.js
-   Ревизор сборки 2026-12-17a. Инвентарь совпадает с index
-   один-в-один (42 файла), порядок попарно, дубли и лишние теги.
-   Неймспейсы, узлы каркаса, один кадр, слушатели, таймеры,
+   Ревизор сборки 2026-12-17a + ПРИЁМОЧНЫЙ ПРОГОН.
+   Аудит: инвентарь 42 файла в порядке index, дубли/лишние теги,
+   неймспейсы, узлы каркаса, один кадр, слушатели, таймеры,
    частицы, сейв, комната и жители, нужды, забота, мозг, доска
-   желаний, скрытость отладочного чипа, аудит выражений и
-   раскладки, удержание тела в игре, мяч в зоне досягаемости.
-   НОВОЕ: свежесть сборки — штамп window.PD_BUILD против
-   версионного query скриптов; если браузер держит старое,
-   строка красная и отчёт это показывает.
-   Плашка без консоли, отчёт копируется одним тапом для Issues.
+   желаний, скрытость отладочного чипа, свежесть сборки,
+   аудит выражений/раскладки/тела/мяча.
+   Приёмочный прогон (кнопка в плашке или ?accept=1) прогоняет
+   живой цикл реальными событиями: поглаживание кота, насыпка
+   банки, бросок мяча перетаскиванием и удар лапой, умывание,
+   лоток, сон/пробуждение, улица и обратно, удержание
+   четвероногого тела в фазе игры. Каждый шаг — pass/fail честно,
+   результат в плашке и в копируемом отчёте для Issues.
    ============================================================ */
 (function () {
   'use strict';
@@ -32,6 +34,7 @@
     ['pd_contract.js', 'contract']
   ];
   var NODES = [['app', '#app'], ['сцена', '#scene'], ['сюжет', '#scStory'], ['выбор', '#scPick'], ['дом', '#scHome'], ['родители', '#scParent'], ['письмо', '#ovLetter'], ['отдых', '#ovBreak'], ['затемнение', '#dim']];
+  var acceptLast = null, acceptRunning = false;
 
   function tags() {
     var out = [], list = document.querySelectorAll('script[src]');
@@ -46,6 +49,127 @@
     if (!el) { return null; }
     var m = (el.getAttribute('src') || '').match(/[?&]v=([^&]+)/);
     return m ? m[1] : null;
+  }
+  function wait(cond, ms) {
+    return new Promise(function (res) {
+      var t0 = Date.now();
+      (function poll() {
+        var ok = false;
+        try { ok = !!cond(); } catch (e) { ok = false; }
+        if (ok) { return res(true); }
+        if (Date.now() - t0 > ms) { return res(false); }
+        setTimeout(poll, 120);
+      })();
+    });
+  }
+  function tap(el) {
+    if (!el) { return false; }
+    var r = el.getBoundingClientRect();
+    var x = r.left + r.width / 2, y = r.top + r.height / 2;
+    ['pointerdown', 'pointerup', 'click'].forEach(function (t) {
+      var ev;
+      try { ev = new PointerEvent(t, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 7, isPrimary: true }); }
+      catch (e) { ev = new MouseEvent(t, { bubbles: true, cancelable: true, clientX: x, clientY: y }); }
+      el.dispatchEvent(ev);
+    });
+    return true;
+  }
+  function drag(el, dx, dy) {
+    if (!el) { return false; }
+    var r = el.getBoundingClientRect();
+    var x = r.left + r.width / 2, y = r.top + r.height / 2;
+    function ev(t, cx, cy) {
+      var e;
+      try { e = new PointerEvent(t, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, pointerId: 9, isPrimary: true, buttons: 1 }); }
+      catch (err) { e = new MouseEvent(t, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, buttons: 1 }); }
+      el.dispatchEvent(e);
+    }
+    ev('pointerdown', x, y);
+    for (var i = 1; i <= 6; i++) { ev('pointermove', x + dx * i / 6, y + dy * i / 6); }
+    ev('pointerup', x + dx, y + dy);
+    return true;
+  }
+  function runAccept() {
+    if (acceptRunning) { return Promise.resolve(acceptLast); }
+    acceptRunning = true;
+    var steps = [];
+    function rec(name, kind, ok, detail) { steps.push({ name: name, kind: kind, ok: ok, detail: detail || '' }); }
+    var p = Promise.resolve();
+    p = p.then(function () {
+      if (PD.boot && PD.boot.lift) { PD.boot.lift(); }
+      return wait(function () { return PD.roomKitchen && PD.roomKitchen.isBuilt(); }, 6000);
+    }).then(function (ok) { rec('Кухня поднялась', 'event', ok); });
+    p = p.then(function () {
+      var pet = document.getElementById('pdPet');
+      tap(pet);
+      return wait(function () { return PD.mood && PD.mood.stats().love > 0; }, 3000);
+    }).then(function (ok) { rec('Поглаживание → любовь/мурр', 'event', ok); });
+    p = p.then(function () {
+      tap(document.querySelector('.pd-jarwrap'));
+      return wait(function () { return PD.world && PD.world.bowl().food > 0.9; }, 3000);
+    }).then(function (ok) { rec('Насыпка банки', 'event', ok); });
+    p = p.then(function () {
+      var hit = document.querySelector('.pd-hit');
+      drag(hit, 120, -40);
+      return wait(function () { return PD.world && PD.world.ball().speed > 0.1; }, 3000);
+    }).then(function (ok) { rec('Бросок мяча перетаскиванием', 'event', ok); });
+    p = p.then(function () {
+      return wait(function () { var a = PD.brain && PD.brain.state(); return a === 'pounce' || a === 'bat' || a === 'walk'; }, 8000);
+    }).then(function (ok) { rec('Кот отреагировал на мяч', 'event', ok); });
+    p = p.then(function () {
+      return wait(function () { return PD.brain && PD.brain.state() === 'bat'; }, 9000);
+    }).then(function (ok) { rec('Удар лапой по мячу', 'event', ok); });
+    p = p.then(function () {
+      if (PD.care) { PD.care.clean(0.6); }
+      return wait(function () { return PD.care && PD.care.get().dirty < 0.3; }, 2000);
+    }).then(function (ok) { rec('Умывание снижает грязь', 'api', ok); });
+    p = p.then(function () {
+      if (PD.care) { PD.care.useToilet(); }
+      return wait(function () { return PD.care && PD.care.get().toilet === 0; }, 2000);
+    }).then(function (ok) { rec('Лоток обнуляет нужду', 'api', ok); });
+    p = p.then(function () {
+      if (core) { core.emit('sleep', {}); }
+      return wait(function () { return PD.brain && PD.brain.state() === 'sleep'; }, 3000);
+    }).then(function (ok) { rec('Сон по сигналу', 'event', ok); });
+    p = p.then(function () {
+      if (core) { core.emit('wake', {}); }
+      return wait(function () { return PD.brain && PD.brain.state() !== 'sleep'; }, 3000);
+    }).then(function (ok) { rec('Пробуждение', 'event', ok); });
+    p = p.then(function () {
+      if (PD.doors) { PD.doors.go('bedroom'); }
+      return wait(function () { return PD.roomBedroom && PD.roomBedroom.isInside(); }, 5000);
+    }).then(function (ok) { rec('Переход в спальню', 'event', ok); });
+    p = p.then(function () {
+      if (PD.doors) { PD.doors.go('kitchen'); }
+      return wait(function () { return PD.roomKitchen && PD.roomKitchen.isBuilt(); }, 5000);
+    }).then(function (ok) { rec('Возврат на кухню', 'event', ok); });
+    p = p.then(function () {
+      tap(document.getElementById('pdGoOut'));
+      return wait(function () { return PD.garden && PD.garden.isInside(); }, 5000);
+    }).then(function (ok) { rec('Выход на улицу', 'event', ok); });
+    p = p.then(function () {
+      tap(document.getElementById('pdGoHome'));
+      return wait(function () { return PD.roomKitchen && PD.roomKitchen.isBuilt(); }, 5000);
+    }).then(function (ok) { rec('Возврат домой', 'event', ok); });
+    p = p.then(function () {
+      var hits = 0, n = 0;
+      return new Promise(function (res) {
+        var iv = setInterval(function () {
+          var bs = PD.brain && PD.brain.stats();
+          var ex = PD.extras && PD.extras.stats();
+          n++;
+          if (bs && bs.phase === 'play' && ex && ex.quad) { hits++; }
+          if (n >= 24) { clearInterval(iv); res(hits / n >= 0.8); }
+        }, 120);
+      });
+    }).then(function (ok) { rec('Тело держится четвероногим в игре', 'observe', ok); });
+    p = p.then(function () {
+      acceptLast = { when: new Date().toISOString(), steps: steps, pass: steps.every(function (s) { return s.ok; }) };
+      acceptRunning = false;
+      render();
+      return acceptLast;
+    });
+    return p;
   }
   function run() {
     var rows = [], got = tags(), missing = [], extra = [];
@@ -65,7 +189,7 @@
     rows.push({ name: 'Порядок загрузки', ok: orderOk, detail: orderOk ? 'эталонный' : bad });
     var stamp = window.PD_BUILD || null, sq = scriptStamp();
     var fresh = stamp === BUILD_STAMP && sq === BUILD_STAMP;
-    rows.push({ name: 'Свежесть сборки', ok: fresh, detail: fresh ? BUILD_STAMP : 'index=' + stamp + ', скрипты=' + sq + ' (ожидалось ' + BUILD_STAMP + ') — обнови страницу' });
+    rows.push({ name: 'Свежесть сборки', ok: fresh, detail: fresh ? BUILD_STAMP : 'index=' + stamp + ', скрипты=' + sq + ' — обнови страницу' });
     var dead = [];
     BUILD.forEach(function (b) { if (b[1] && !PD[b[1]]) { dead.push(b[1]); } });
     rows.push({ name: 'Неймспейсы модулей', ok: dead.length === 0, detail: dead.length ? 'молчат: ' + dead.join(', ') : 'живые' });
@@ -100,6 +224,14 @@
     rows.push({ name: 'Отладочный чип скрыт', ok: !cv || !cv.visible, detail: cv && cv.visible ? 'виден (?debug=1)' : 'убран с игровой поверхности' });
     if (PD.mood && PD.mood.audit) { rows = rows.concat(PD.mood.audit()); }
     if (PD.extras && PD.extras.audit) { rows = rows.concat(PD.extras.audit()); }
+    if (acceptLast) {
+      rows.push({ name: 'Приёмочный прогон', ok: acceptLast.pass, detail: acceptLast.steps.filter(function (s) { return s.ok; }).length + '/' + acceptLast.steps.length + ' шагов, ' + acceptLast.when.slice(11, 19) });
+      acceptLast.steps.forEach(function (s) {
+        rows.push({ name: '· ' + s.name + ' [' + s.kind + ']', ok: s.ok, detail: s.ok ? 'pass' : 'FAIL' });
+      });
+    } else {
+      rows.push({ name: 'Приёмочный прогон', ok: true, detail: 'не запускался — кнопка внизу плашки' });
+    }
     var uniq = {}, out = [];
     rows.forEach(function (r) { if (!uniq[r.name]) { uniq[r.name] = 1; out.push(r); } });
     return out;
@@ -151,8 +283,10 @@
       '.pd-chk .row.no i{color:#D9534F}',
       '.pd-chk .row b{display:block;font-size:11px}',
       '.pd-chk .row s{text-decoration:none;display:block;font-size:10.5px;color:#8A7256;line-height:1.4}',
-      '.pd-chk footer{display:flex;gap:7px;padding:9px 12px;border-top:2px dashed #E7D2B6}',
+      '.pd-chk footer{display:flex;gap:7px;padding:9px 12px;border-top:2px dashed #E7D2B6;flex-wrap:wrap}',
       '.pd-chk footer button{flex:1;min-height:40px;border:none;border-radius:12px;cursor:pointer;color:#5A4632;font:900 11px inherit;background:linear-gradient(180deg,#FFD98E,#FFC61A);box-shadow:0 3px 0 #E0A32E}',
+      '.pd-chk footer button.run{background:linear-gradient(180deg,#9BD694,#5FA855);color:#fff;box-shadow:0 3px 0 #3E7A3A}',
+      '.pd-chk footer button:disabled{opacity:.6;cursor:wait}',
       '.pd-chk footer a{flex:1;min-height:40px;display:grid;place-items:center;border-radius:12px;text-decoration:none;color:#fff;font:900 11px inherit;background:linear-gradient(180deg,#9BD694,#5FA855);box-shadow:0 3px 0 #3E7A3A}'
     ].join('');
     document.head.appendChild(s);
@@ -168,9 +302,11 @@
       '<div class="body">' + rows.map(function (r) {
         return '<div class="row ' + (r.ok ? 'ok' : 'no') + '"><i>' + (r.ok ? '✓' : '✕') + '</i><div><b>' + r.name + '</b><s>' + r.detail + '</s></div></div>';
       }).join('') + '</div>' +
-      '<footer><button type="button" id="pdChkCopy">Скопировать отчёт</button><a href="' + BETA.issues + '" target="_blank" rel="noopener">Сообщить о баге</a></footer>';
+      '<footer><button type="button" class="run" id="pdChkAccept"' + (acceptRunning ? ' disabled' : '') + '>' + (acceptRunning ? 'Прогон идёт…' : 'Приёмочный прогон') + '</button>' +
+      '<button type="button" id="pdChkCopy">Скопировать отчёт</button><a href="' + BETA.issues + '" target="_blank" rel="noopener">Сообщить о баге</a></footer>';
     panel.querySelector('#pdChkX').addEventListener('click', function () { if (panel && panel.parentNode) { panel.parentNode.removeChild(panel); } panel = null; }, { once: true });
     panel.querySelector('#pdChkCopy').addEventListener('click', function () { copyReport(this); });
+    panel.querySelector('#pdChkAccept').addEventListener('click', function () { runAccept(); });
     return rows;
   }
   function mountChip() {
@@ -182,7 +318,8 @@
     chip.setAttribute('aria-label', 'Бета-версия: проверка и отчёт');
     chip.addEventListener('click', function () { render(); });
     document.body.appendChild(chip);
+    if (/[?&]accept=1/.test(location.search)) { window.setTimeout(function () { render(); runAccept(); }, 1500); }
   }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', mountChip, { once: true }); } else { mountChip(); }
-  PD.selfcheck = { run: run, render: render, report: report, beta: BETA, build: BUILD_STAMP };
+  PD.selfcheck = { run: run, render: render, report: report, beta: BETA, build: BUILD_STAMP, accept: runAccept, acceptLast: function () { return acceptLast; } };
 })();

@@ -1,21 +1,19 @@
  /* ============================================================
    Пушистый Друг · pd_brain.js
    Фазовый планировщик PLAY → CARE → REST с комнатными сценариями.
-   ФИКС ТЕЛА: в фазе PLAY (первые 90с и далее до 120с подряд) тело
-   ВСЕГДА четвероногое — никаких сидячих вставок между действиями:
-   ходьба→подход→бросок→удар→прыжок→ходьба идут цепочкой, поза
-   quad не перекатывается. Сидячее тело только в REST, CARE-сит,
-   сне, умывании и по касанию (touchSit). Почёсывание в PLAY не
-   переключает тело (extras гейтит по фазе).
-   Первый PLAY = 90с просто с мячиком; PLAY 60-90с и не более 120с
-   подряд → REST сидя 20-35с с зевком; CARE по комнате: кухня —
-   миска (пустая мигает, кот подходит, садится, ждёт насыпки, ест),
-   ванная — умывание/лоток-сигнал, игровая — умывание лап,
-   спальня — сон, поляна — обнюхивание/бабочка.
-   Касание кота = мгновенно садится (0.18с), пауза 2.5с, затем PLAY
-   снова в четвероногом теле. Эпизоды грусти/плача/любви уважаются.
-   Рамки: кухня [.34,.60] (подход к миске до .30), игровая
-   [.22,.85], спальня [.25,.60], ванная/поляна — на месте.
+   Тело в PLAY всегда четвероногое, цепочка бег→подход→бросок→
+   удар→прыжок→бег без сидячих вставок; сидячее тело только в
+   REST, CARE-сит, сне, умывании, еде (кот сидит у миски и lowers
+   голову) и по касанию. Первый PLAY = 90с с мячиком; PLAY 60-90с
+   и не более 120с подряд → REST 20-35с с зевком. CARE по комнате:
+   кухня — миска (пустая мигает, кот подходит, садится, ждёт
+   насыпки, ест), ванная — умывание/лоток-сигнал, игровая —
+   умывание лап, спальня — сон, поляна — обнюхивание/бабочка.
+   Касание = мгновенно садится (0.18с), пауза 2.5с.
+   Рамки кухни [.28,.575] — силуэт четвероногого не касается
+   миски (уведена влево) и лежанки (уведена вправо-вглубь);
+   подход к миске до .28 сидя. Игровая [.22,.85], спальня
+   [.25,.60], ванная/поляна — на месте.
    ============================================================ */
 (function () {
   'use strict';
@@ -58,7 +56,7 @@
     if (mode === 'bed') { return [0.25, 0.60]; }
     if (mode === 'bath') { return [0.50, 0.62]; }
     if (mode === 'garden') { return [0.30, 0.70]; }
-    return [0.34, 0.60];
+    return [0.28, 0.575];
   }
   function inPlace(mode) { return mode === 'bath' || mode === 'garden'; }
   function sceneRect() { var s = document.getElementById('scene'); return s ? s.getBoundingClientRect() : null; }
@@ -109,7 +107,7 @@
   }
   function goWalk(nx, next) {
     var b = bounds(roomMode());
-    var lo = (next === 'eat' || next === 'beg') ? Math.min(0.30, b[0]) : b[0];
+    var lo = (next === 'eat' || next === 'beg') ? Math.min(0.28, b[0]) : b[0];
     from = x; tx = clamp(nx, lo, b[1]);
     pendingWalk = { tx: tx, next: next || 'idle' };
     if (act === 'walk') { t = 0; spd = 0; target = pendingWalk.next; return; }
@@ -168,8 +166,8 @@
       var mode = roomMode();
       if (mode === 'kitchen') {
         var bw = bowl();
-        if (bw && bw.food > 0.05) { careState = 'eat'; goWalk(bw.x + 0.13, 'eat'); }
-        else { careState = 'beg'; setPulse(true); goWalk((bw ? bw.x : 0.17) + 0.13, 'beg'); }
+        if (bw && bw.food > 0.05) { careState = 'eat'; goWalk(bw.x + 0.16, 'eat'); }
+        else { careState = 'beg'; setPulse(true); goWalk((bw ? bw.x : 0.09) + 0.16, 'beg'); }
       } else if (mode === 'bath') {
         if (PD.care && PD.care.get().toilet > 0.6 && core) { core.emit('toilet:urgent', {}); }
         careState = 'wash'; act = 'groom'; t = 0; dur = 2.2;
@@ -232,13 +230,13 @@
     if (careState === 'beg') {
       posture = 'sit';
       act = 'sit'; t = 0; dur = 30;
-      if (face && face.lookAt) { var bw = bowl(); face.lookAt(bw ? bw.x : 0.17, 0.85); }
+      if (face && face.lookAt) { var bw = bowl(); face.lookAt(bw ? bw.x : 0.09, 0.85); }
       if (!begSaid) { begSaid = true; say('Миска пустая… насыпь?', 2.4); }
       return;
     }
     if (careState === 'wash') { act = 'groom'; t = 0; dur = 2.2; return; }
     if (careState === 'sleep') { posture = 'sit'; act = 'sleep'; t = 0; dur = 12; return; }
-    if (careState === 'eat') { var bw2 = bowl(); goWalk((bw2 ? bw2.x : 0.17) + 0.13, 'eat'); return; }
+    if (careState === 'eat') { var bw2 = bowl(); goWalk((bw2 ? bw2.x : 0.09) + 0.16, 'eat'); return; }
     careDone();
   }
   function batBall() {
@@ -331,7 +329,7 @@
       var dd = tx - x, dist = Math.abs(dd);
       if (dist < 0.015) {
         x = tx; spd = 0;
-        if (target === 'eat') { act = 'eat'; t = 0; dur = 2.4; setMood('eating', 2.6); say('Ням-ням…', 1.6); }
+        if (target === 'eat') { posture = 'sit'; act = 'eat'; t = 0; dur = 2.4; setMood('eating', 2.6); say('Ням-ням…', 1.6); }
         else if (target === 'beg') { careState = 'beg'; sitDown('sit', true); }
         else if (inPlay()) { posture = 'quad'; playAct(); }
         else { sitDown('idle'); }
@@ -352,6 +350,7 @@
         if (fx && motion && phase > lastPh + Math.PI) { lastPh = phase; fx.burstAt(pet, 'dust', 1); }
       }
     } else if (act === 'eat') {
+      posture = 'sit';
       if (rig) { rig.pose({ ry: 8, hy: 10, hx: -8, hr: -6, pl: -6, pr: 6, plY: 2, prY: 2, hl: -8, hrr: 8, tr: -14, sy: 0.96, sx: 1.02 }); }
       if (rig.face) { rig.face({ mouth: 'chew' }); }
       if (fx && Math.random() < dt * 3) { fx.burstAt(pet, 'crumb', 1); }
@@ -363,6 +362,7 @@
         act = 'lick'; t = 0; dur = 1.2;
       }
     } else if (act === 'lick') {
+      posture = 'sit';
       var lk = Math.sin(t * 8);
       if (rig) { rig.pose({ ry: 4, hy: 6, hr: -4 + lk * 3, pl: -10, pr: 6, plY: 0, prY: 0, hl: -8, hrr: 8, tr: -12, sy: 0.98 }); }
       if (rig.face) { rig.face({ mouth: 'lick' }); }
@@ -421,7 +421,7 @@
       }
     } else if (act === 'sit') {
       if (rig) { rig.pose({ rx: 0, ry: 2 + Math.sin(now * 1.5) * 1.4 * motion, sx: 1.04, sy: 0.98, pl: -4, pr: 4, plY: 2, prY: 2, hl: -12, hrr: 12, tr: -22 + Math.sin(now * 0.8) * 7 * motion }); }
-      if (careState === 'beg' && face && face.lookAt) { var bw3 = bowl(); face.lookAt(bw3 ? bw3.x : 0.17, 0.85); }
+      if (careState === 'beg' && face && face.lookAt) { var bw3 = bowl(); face.lookAt(bw3 ? bw3.x : 0.09, 0.85); }
       if (t >= dur) { act = 'idle'; nextAct = rnd(0.4, 0.9); if (ph === 'play') { posture = 'quad'; } }
     } else if (act === 'sniff') {
       if (rig) { rig.pose({ rx: 0, ry: 4 + Math.sin(now * 13) * 2 * motion, hy: 5, pl: -8, pr: 8, hl: -6, hrr: 6, tr: Math.sin(now * 2) * 8 }); }
@@ -465,7 +465,7 @@
     core.on('room:enter', resetRoom);
     core.on('bowl:filled', function () {
       setPulse(false);
-      if (ph === 'care' && careState === 'beg') { careState = 'eat'; act = 'eat'; t = 0; dur = 2.4; setMood('eating', 2.6); say('Ням-ням…', 1.6); }
+      if (ph === 'care' && careState === 'beg') { careState = 'eat'; posture = 'sit'; act = 'eat'; t = 0; dur = 2.4; setMood('eating', 2.6); say('Ням-ням…', 1.6); }
     });
     core.on('bowl:meal', function () { setPulse(false); });
     core.on('ball:throw', function () { if (ph !== 'play' || upset()) { return; } interest = ballX(); interestTtl = 2.5; });

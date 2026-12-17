@@ -1,22 +1,26 @@
  /* ============================================================
    Пушистый Друг · pd_extras.js
    АРБИТР ЭМОЦИЙ + раскладка + тропа + четвероногий режим +
-   мяч в зоне досягаемости + УДЕРЖАНИЕ ТЕЛА ПО ФАЗЕ.
-   Тело: в фазе PLAY силуэт ВСЕГДА четвероногий (ходьба/бросок/
-   удар/прыжок/тыгыдык/idle-quad); сидячие группы возвращаются
-   только в REST/CARE-сит/сне/умывании/по касанию. Почёсывание
-   (scratch) в фазе PLAY НЕ переключает тело — никаких миганий
-   сидя↔четвероногое посреди игры.
-   Мяч: осел вне [.32,.62] или в глубине — мягкий nudge к центру/
-   вперёд каждые 1.2с (погоня результативна).
+   мяч в зоне досягаемости + удержание тела по фазе + разводка
+   миски и лежанки по краям, чтобы силуэт кота их не касался.
+   Четвероногий силуэт сужен по X (0.85) — реальная полуширина
+   ~11% сцены; рамка прогулки кухни [.28,.575] держит зазор и до
+   миски (уведена к левому краю), и до лежанки (правый край-глубина).
+   Миска мягко уводится влево (nudgeBowl), лежанка BED (.85/.98).
+   Еда/облизывание — сидячая поза у миски (голову опускает риг).
+   Тело в PLAY всегда четвероногое; scratch в PLAY не переключает.
+   Лапы тротят только при реальном движении (дельта x за кадр).
+   Мяч: осел вне [.32,.62] или в глубине — nudge каждые 1.2с;
+   катящийся мяч вне зоны не считается дефектом.
    Во время эпизода (sad/cry/love) чужие вызовы лица глушатся;
    слой последним кадром пишет лицо/уши/лапы/слёзы/брови.
    Раскладка: полка и двери одна колонна, полка 22%, предметы
-   низом 78%, двери 26-46% аркой, картина 58-70, лежанка
-   BED (.84/.96), кот scale 1.0, тень у стоп, slump от стоп.
-   Тропа: «На улицу» + окно → garden.enter; «Домой» → leave.
+   низом 78%, двери 26-46% аркой, картина 58-70, кот scale 1.0,
+   тень у стоп, slump от стоп. Тропа: «На улицу» + окно →
+   garden.enter; «Домой» → garden.leave.
    Аудит: базовые узлы — активные глаза/рот ИЛИ четвероногий
-   режим; лежанка против силуэта; доска не на картине; мяч в зоне.
+   режим; лежанка против силуэта четвероногого; доска не на
+   картине; мяч в зоне (осевший).
    ============================================================ */
 (function () {
   'use strict';
@@ -29,8 +33,8 @@
   var qFL = null, qFR = null, qHL = null, qHR = null, qHead = null, qTail = null, qMouth = null;
   var gBrows = null, gTears = null, gHeart = null, heartPath = null;
   var tearA = null, tearB = null, browL = null, browR = null;
-  var state = '', weight = 0, tearT = 0, mounted = false, layT = 0, frameId = 0, ballFixCool = 0;
-  var quadOn = false, lastDir = 1, qPhase = 0;
+  var state = '', weight = 0, tearT = 0, mounted = false, layT = 0, frameId = 0, ballFixCool = 0, bowlFixCool = 0;
+  var quadOn = false, lastDir = 1, qPhase = 0, lastQX = 0.42;
   var BED0 = null, goBtn = null, backBtn = null;
   var lock = false, origFace = null, origSetMood = null;
 
@@ -225,10 +229,10 @@
   }
   function silhouette(pr) {
     return {
-      left: pr.left + pr.width * 0.254,
-      right: pr.right - pr.width * 0.254,
-      top: pr.top + pr.height * 0.119,
-      bottom: pr.bottom - pr.height * 0.081
+      left: pr.left + pr.width * 0.20,
+      right: pr.right - pr.width * 0.20,
+      top: pr.top + pr.height * 0.36,
+      bottom: pr.bottom - pr.height * 0.067
     };
   }
   function intersects(a, b) { return a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; }
@@ -262,8 +266,8 @@
     if (PD.world && PD.world.BED) {
       if (!BED0) { BED0 = { x: PD.world.BED.x, z: PD.world.BED.z }; }
       if (kitchen) {
-        if (PD.world.BED.x !== 0.84) { PD.world.BED.x = 0.84; }
-        if (PD.world.BED.z !== 0.96) { PD.world.BED.z = 0.96; }
+        if (PD.world.BED.x !== 0.85) { PD.world.BED.x = 0.85; }
+        if (PD.world.BED.z !== 0.98) { PD.world.BED.z = 0.98; }
       } else {
         if (PD.world.BED.x !== BED0.x) { PD.world.BED.x = BED0.x; }
         if (PD.world.BED.z !== BED0.z) { PD.world.BED.z = BED0.z; }
@@ -293,6 +297,15 @@
       ballFixCool = 1.2;
     }
   }
+  function bowlKeepLeft(dt) {
+    bowlFixCool -= dt;
+    if (bowlFixCool > 0 || !PD.world || !PD.world.bowl || !PD.world.nudgeBowl) { return; }
+    var bw = PD.world.bowl();
+    if (bw.x > 0.10) {
+      PD.world.nudgeBowl(-0.25);
+      bowlFixCool = 1.5;
+    }
+  }
   function leg(node, px, py, ang, lift) {
     if (!node) { return; }
     node.setAttribute('transform', 'translate(0,' + (-lift).toFixed(1) + ') rotate(' + ang.toFixed(1) + ' ' + px + ' ' + py + ')');
@@ -302,12 +315,12 @@
     var posture = bs && bs.posture ? bs.posture : 'sit';
     var phase = bs && bs.phase ? bs.phase : 'play';
     var scratchOn = PD.scratch && PD.scratch.stats && PD.scratch.stats().act !== 'off';
-    /* в PLAY тело держится четвероногим: scratch не переключает */
     var forceSit = (scratchOn && phase !== 'play') ||
-      act === 'groom' || act === 'sleep' || act === 'sit' || act === 'sitdown';
+      act === 'groom' || act === 'sleep' || act === 'sit' || act === 'sitdown' ||
+      act === 'eat' || act === 'lick';
     var want = !forceSit && (phase === 'play' ||
       act === 'walk' || act === 'pounce' || act === 'bat' || act === 'stalk' ||
-      act === 'eat' || act === 'lick' || act === 'stand' || act === 'jump' || act === 'land' ||
+      act === 'stand' || act === 'jump' || act === 'land' ||
       (act === 'idle' && posture === 'quad') || (act === 'micro' && posture === 'quad'));
     if (want !== quadOn) {
       quadOn = want;
@@ -317,12 +330,15 @@
         if (n) { setStyle(n, 'display', quadOn ? 'none' : ''); }
       });
     }
-    if (!quadOn) { return; }
+    if (!quadOn) { lastQX = bs ? bs.x : lastQX; return; }
+    var cx = bs ? bs.x : lastQX;
+    var dx = Math.abs(cx - lastQX);
+    lastQX = cx;
     var spd = bs ? bs.spd : 0;
     if (act === 'walk' || act === 'pounce') { lastDir = (bs && bs.dir) ? bs.dir : lastDir; }
     qPhase += dt * (6 + spd * 42);
     var a = Math.sin(qPhase), b = Math.sin(qPhase + Math.PI);
-    var moving = act === 'walk' || act === 'pounce' || act === 'stalk' || (act === 'micro' && microIsZoom());
+    var moving = act === 'walk' || act === 'pounce' || act === 'stalk' || (act === 'micro' && dx > 0.0004);
     var amp = moving ? 26 : (act === 'idle' || act === 'micro' ? 3 : 0);
     var liftA = moving ? Math.max(0, a) * 7 : 0;
     var liftB = moving ? Math.max(0, b) * 7 : 0;
@@ -342,19 +358,17 @@
       leg(qHR, 78, 205, 22 * u, 6 * u);
     }
     if (qHead) {
-      if (act === 'eat') { qHead.setAttribute('transform', 'translate(6,26) rotate(24 196 150)'); }
-      else if (act === 'lick') { qHead.setAttribute('transform', 'translate(2,14) rotate(12 196 150)'); }
-      else if (act === 'stalk') { qHead.setAttribute('transform', 'translate(4,8) rotate(6 196 150)'); }
+      if (act === 'stalk') { qHead.setAttribute('transform', 'translate(4,8) rotate(6 196 150)'); }
       else { qHead.setAttribute('transform', 'translate(0,' + (Math.sin(now * 1.9) * 1.5).toFixed(2) + ')'); }
     }
-    if (qMouth) {
-      var chew = (act === 'eat') ? (0.6 + Math.abs(Math.sin(now * 10)) * 0.8) : 1;
-      qMouth.setAttribute('transform', 'translate(220,162) scale(1,' + chew.toFixed(2) + ') translate(-220,-162)');
-    }
+    if (qMouth) { qMouth.setAttribute('transform', ''); }
     if (qTail) { qTail.setAttribute('transform', 'rotate(' + (Math.sin(now * 1.3) * 7).toFixed(1) + ' 70 185)'); }
-    if (quad) { quad.setAttribute('transform', lastDir < 0 ? 'translate(260,0) scale(-1,1)' : ''); }
+    if (quad) {
+      quad.setAttribute('transform',
+        (lastDir < 0 ? 'translate(260,0) scale(-1,1)' : '') +
+        ' translate(130,0) scale(0.85,1) translate(-130,0)');
+    }
   }
-  function microIsZoom() { return PD.brain && PD.brain.stats && PD.brain.stats().act === 'micro'; }
   function apply(v, w, now) {
     layT += 0.016;
     if (layT > 0.5) { layT = 0; layout(); }
@@ -416,6 +430,7 @@
     var bs = PD.brain && PD.brain.stats ? PD.brain.stats() : null;
     quadFrame(bs, now, dt);
     ballKeepInReach(dt);
+    bowlKeepLeft(dt);
   }
   function regFrame() {
     if (!frameId && core) { frameId = core.onFrame(frame); }
@@ -466,6 +481,13 @@
       bedOk = !intersects(br, pr) && !intersects(br, silhouette(pr));
       bedD = bedOk ? 'не пересекает кота (силуэт и коробка)' : 'пересекает кота';
     }
+    var bowlN = PD.world && PD.world.node ? PD.world.node('bowl') : null;
+    var bowlOk = true, bowlD = '—';
+    if (bowlN && pw && PD.roomKitchen && PD.roomKitchen.isBuilt()) {
+      var bwr = bowlN.getBoundingClientRect(), pr2 = pw.getBoundingClientRect();
+      bowlOk = !intersects(bwr, pr2) && !intersects(bwr, silhouette(pr2));
+      bowlD = bowlOk ? 'миска вне силуэта' : 'миска под котом';
+    }
     var wishes = sc ? sc.querySelector('.pd-wishes') : null;
     var pic = sc ? sc.querySelector('.pd-pic') : null;
     var wishOk = true, wishD = '—';
@@ -478,11 +500,11 @@
     var ballOk = true, ballD = '—';
     if (PD.world && PD.world.ball) {
       var bb = PD.world.ball();
-      ballOk = bb.x >= 0.28 && bb.x <= 0.66;
-      ballD = ballOk ? 'мяч в зоне досягаемости' : 'мяч вне зоны (загоняется)';
+      ballOk = !bb.settled || (bb.x >= 0.28 && bb.x <= 0.66);
+      ballD = ballOk ? (bb.settled ? 'мяч в зоне досягаемости' : 'мяч в движении') : 'мяч вне зоны (загоняется)';
     }
     var bs = PD.brain && PD.brain.stats ? PD.brain.stats() : null;
-    var holdOk = !bs || bs.phase !== 'play' || quadOn || bs.act === 'sit' || bs.act === 'sitdown';
+    var holdOk = !bs || bs.phase !== 'play' || quadOn || bs.act === 'sit' || bs.act === 'sitdown' || bs.act === 'eat' || bs.act === 'lick';
     var A = PD.petSvg && PD.petSvg.ANCHORS;
     return [
       { name: 'Арбитр эмоций стоит', ok: !!(origFace && origSetMood), detail: origFace ? 'rig.face и setMood под замком эпизода' : 'замок не встал' },
@@ -490,6 +512,7 @@
       { name: 'Тело держится в игре (4 лапы)', ok: holdOk, detail: bs ? bs.phase + '/' + bs.act + (quadOn ? '/quad' : '/sit') : '—' },
       { name: 'Четвероногий режим готов', ok: !!quad, detail: quad ? (quadOn ? 'сейчас на четырёх лапах' : 'сидячая поза, силуэт готов') : 'силуэт не встал' },
       { name: 'Мяч в зоне досягаемости', ok: ballOk, detail: ballD },
+      { name: 'Миска вне силуэта кота', ok: bowlOk, detail: bowlD },
       { name: 'Доска желаний не на картине', ok: wishOk, detail: wishD },
       { name: 'Тропа наружу / домой есть', ok: trailOk, detail: inside ? 'кнопка Домой' : 'кнопка На улицу + окно' },
       { name: 'Полка и двери симметричны', ok: symOk, detail: symD },
