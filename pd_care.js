@@ -1,10 +1,12 @@
  /* ============================================================
    Пушистый Друг · pd_care.js
-   Забота поверх состояния. Нужды падают медленно (голод .06/с,
-   скука .05/с), грязь .0006/с, лоток .0015/с — заметные проблемы
-   через минуты, а не за минуту. Подъём: забота игрока, кормление
-   мозга, ванна, лоток. Настроение выводится из нужд; эпизоды
-   грусти/плача живёт pd_mood, здесь только сигналы и величины.
+   Забота поверх состояния. Голод падает заметно (.12/с), скука
+   .06/с; после еды морда пачкается (+0.06) — кот облизывается
+   и умывается сам (мозг), грязь также копится медленно (.0006/с),
+   лоток .0015/с. Подъём: забота игрока, кормление мозга, ванна,
+   лоток, умывание. Настроение выводится из нужд; эпизоды
+   грусти/плача живёт pd_mood (с окном после игры), здесь только
+   сигналы и величины. Ничего не наказывает.
    ============================================================ */
 (function () {
   'use strict';
@@ -39,8 +41,8 @@
     if (!S) { load(); if (!S) { return; } }
     S.dirty = clamp(S.dirty + dt * 0.0006, 0, 1);
     S.toilet = clamp(S.toilet + dt * 0.0015, 0, 1);
-    S.needs.hunger = clamp(S.needs.hunger - dt * 0.06, 8, 100);
-    S.needs.fun = clamp(S.needs.fun - dt * 0.05, 8, 100);
+    S.needs.hunger = clamp(S.needs.hunger - dt * 0.12, 8, 100);
+    S.needs.fun = clamp(S.needs.fun - dt * 0.06, 8, 100);
     var m = derive();
     if (m !== mood) { mood = m; emit('care:mood', { mood: m }); }
     if (S.toilet > 0.78 && !urgentSent) { urgentSent = true; emit('toilet:urgent', {}); }
@@ -55,7 +57,8 @@
   load();
   if (core) {
     core.onFrame(step);
-    core.on('bowl:meal', function () { if (S) { S.toilet = clamp(S.toilet + 0.12, 0, 1); S.dirty = clamp(S.dirty + 0.02, 0, 1); } });
+    core.on('bowl:meal', function () { if (S) { S.toilet = clamp(S.toilet + 0.12, 0, 1); S.dirty = clamp(S.dirty + 0.06, 0, 1); } });
+    core.on('cat:ate', function () { if (S) { S.dirty = clamp(S.dirty + 0.02, 0, 1); } });
     core.on('bowl:filled', function () { if (S) { S.toilet = clamp(S.toilet + 0.05, 0, 1); } });
     core.on('ball:offered', function () { if (S) { S.dirty = clamp(S.dirty + 0.02, 0, 1); } });
     core.on('play:full', function () { if (S) { S.dirty = clamp(S.dirty + 0.04, 0, 1); } });

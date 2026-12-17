@@ -1,33 +1,36 @@
  /* ============================================================
    Пушистый Друг · pd_extras.js
-   АРБИТР ЭМОЦИЙ + единственный писатель раскладки + тропа наружу
-   + мяч не засыпает в миске.
-   Во время эпизода (sad/cry/love) все чужие вызовы rig.face и
-   face.setMood глушатся; слой последним кадром единственный пишет
-   лицо, уши, хвост, лапы, слёзы и брови из одной переменной.
-   Вне эпизода проход свободный (живость мозга и бабочки).
-   Раскладка: полка и двери одна колонна (left 6, край 56),
-   полка 22%, предметы низом (78%) на 12/30/44, двери 26-46%
-   аркой, картина 58-70 сверху, лежанка world.BED (.86/.92),
-   кот scale 1.0, тень у стоп, slump от стоп (130,248).
-   Тропа: «На улицу» под окном + клик по окну → garden.enter;
-   внутри поляны «Домой» → garden.leave.
-   Мяч: если осел рядом с миской (|dx|<.09, |dz|<.12) —
-   nudgeBall в сторону от миски, кулдаун 4с; еда и игрушка
-   не путаются.
-   Спутники внутри head от реальных якорей, без масштаба slump.
-   CSS-transform базовых узлов нет.
+   АРБИТР ЭМОЦИЙ + раскладка + тропа + четвероногий режим +
+   мяч в зоне досягаемости + УДЕРЖАНИЕ ТЕЛА ПО ФАЗЕ.
+   Тело: в фазе PLAY силуэт ВСЕГДА четвероногий (ходьба/бросок/
+   удар/прыжок/тыгыдык/idle-quad); сидячие группы возвращаются
+   только в REST/CARE-сит/сне/умывании/по касанию. Почёсывание
+   (scratch) в фазе PLAY НЕ переключает тело — никаких миганий
+   сидя↔четвероногое посреди игры.
+   Мяч: осел вне [.32,.62] или в глубине — мягкий nudge к центру/
+   вперёд каждые 1.2с (погоня результативна).
+   Во время эпизода (sad/cry/love) чужие вызовы лица глушатся;
+   слой последним кадром пишет лицо/уши/лапы/слёзы/брови.
+   Раскладка: полка и двери одна колонна, полка 22%, предметы
+   низом 78%, двери 26-46% аркой, картина 58-70, лежанка
+   BED (.84/.96), кот scale 1.0, тень у стоп, slump от стоп.
+   Тропа: «На улицу» + окно → garden.enter; «Домой» → leave.
+   Аудит: базовые узлы — активные глаза/рот ИЛИ четвероногий
+   режим; лежанка против силуэта; доска не на картине; мяч в зоне.
    ============================================================ */
 (function () {
   'use strict';
   var PD = window.PD || (window.PD = {});
   var core = PD.core, rig = PD.rig, face = PD.face, clock = PD.clock;
   var NS = 'http://www.w3.org/2000/svg';
-  var INK = '#5A4632', TEAR = '#BFD9F2';
-  var svg = null, head = null, bodyG = null, root = null;
+  var INK = '#5A4632', TEAR = '#BFD9F2', FUR = '#F2A65A', DARK = '#D97E3B', CREAM = '#FFE4BF', PINK = '#FFD3DC';
+  var SIT_GROUPS = ['bodyG', 'pawL', 'pawR', 'hindL', 'hindR', 'head', 'tail', 'tailTip'];
+  var svg = null, head = null, bodyG = null, root = null, quad = null;
+  var qFL = null, qFR = null, qHL = null, qHR = null, qHead = null, qTail = null, qMouth = null;
   var gBrows = null, gTears = null, gHeart = null, heartPath = null;
   var tearA = null, tearB = null, browL = null, browR = null;
   var state = '', weight = 0, tearT = 0, mounted = false, layT = 0, frameId = 0, ballFixCool = 0;
+  var quadOn = false, lastDir = 1, qPhase = 0;
   var BED0 = null, goBtn = null, backBtn = null;
   var lock = false, origFace = null, origSetMood = null;
 
@@ -125,6 +128,38 @@
       if (backBtn && backBtn.parentNode) { backBtn.parentNode.removeChild(backBtn); backBtn = null; }
     }
   }
+  function quadMarkup() {
+    return '' +
+    '<g id="pdQuad" style="display:none">' +
+      '<g id="qTail"><path d="M70,185 Q40,170 40,140" fill="none" stroke="' + INK + '" stroke-width="18" stroke-linecap="round"/>' +
+      '<path d="M70,185 Q40,170 40,140" fill="none" stroke="' + FUR + '" stroke-width="12" stroke-linecap="round"/>' +
+      '<circle cx="40" cy="138" r="7" fill="' + CREAM + '" stroke="' + INK + '" stroke-width="2.5"/></g>' +
+      '<g id="qFR"><path d="M182,205 L186,244" stroke="' + DARK + '" stroke-width="12" stroke-linecap="round"/>' +
+      '<ellipse cx="187" cy="246" rx="9" ry="6" fill="' + CREAM + '" stroke="' + INK + '" stroke-width="2.5"/></g>' +
+      '<g id="qHR"><path d="M78,205 L74,244" stroke="' + DARK + '" stroke-width="12" stroke-linecap="round"/>' +
+      '<ellipse cx="73" cy="246" rx="9" ry="6" fill="' + CREAM + '" stroke="' + INK + '" stroke-width="2.5"/></g>' +
+      '<g id="qBody"><ellipse cx="130" cy="190" rx="62" ry="34" fill="' + FUR + '" stroke="' + INK + '" stroke-width="3.5"/>' +
+      '<path d="M104,164 Q110,172 104,180 M130,160 Q136,168 130,176 M156,164 Q162,172 156,180" fill="none" stroke="' + DARK + '" stroke-width="5" stroke-linecap="round"/>' +
+      '<ellipse cx="130" cy="204" rx="30" ry="16" fill="' + CREAM + '" opacity=".9"/></g>' +
+      '<g id="qHL"><path d="M92,205 L88,244" stroke="' + FUR + '" stroke-width="12" stroke-linecap="round"/>' +
+      '<ellipse cx="87" cy="246" rx="9" ry="6" fill="' + CREAM + '" stroke="' + INK + '" stroke-width="2.5"/></g>' +
+      '<g id="qFL"><path d="M170,205 L174,244" stroke="' + FUR + '" stroke-width="12" stroke-linecap="round"/>' +
+      '<ellipse cx="175" cy="246" rx="9" ry="6" fill="' + CREAM + '" stroke="' + INK + '" stroke-width="2.5"/></g>' +
+      '<g id="qHead">' +
+        '<path d="M182,128 L176,102 L196,116 Z" fill="' + FUR + '" stroke="' + INK + '" stroke-width="3" stroke-linejoin="round"/>' +
+        '<path d="M204,124 L210,98 L216,118 Z" fill="' + FUR + '" stroke="' + INK + '" stroke-width="3" stroke-linejoin="round"/>' +
+        '<path d="M184,122 L181,110 L191,117 Z" fill="' + PINK + '"/>' +
+        '<circle cx="196" cy="150" r="30" fill="' + FUR + '" stroke="' + INK + '" stroke-width="3.5"/>' +
+        '<path d="M186,124 Q192,120 198,124" fill="none" stroke="' + DARK + '" stroke-width="4" stroke-linecap="round"/>' +
+        '<circle cx="204" cy="146" r="7" fill="' + INK + '"/><circle cx="206" cy="143" r="2.5" fill="#FFF"/>' +
+        '<ellipse cx="214" cy="158" rx="12" ry="9" fill="' + CREAM + '"/>' +
+        '<path d="M218,152 L224,152 L221,157 Z" fill="#E8836B" stroke="' + INK + '" stroke-width="2"/>' +
+        '<g id="qMouth"><path d="M216,162 Q220,166 224,162" fill="none" stroke="' + INK + '" stroke-width="2.5" stroke-linecap="round"/></g>' +
+        '<ellipse cx="190" cy="158" rx="8" ry="5" fill="' + PINK + '" opacity=".8"/>' +
+        '<path d="M222,150 L240,146 M222,156 L242,156 M222,162 L240,166" stroke="' + INK + '" stroke-width="2" stroke-linecap="round" opacity=".7"/>' +
+      '</g>' +
+    '</g>';
+  }
   function mount() {
     var s = petSvg();
     if (!s || !s.querySelector('#root')) { mounted = false; return false; }
@@ -134,6 +169,13 @@
     root = svg.querySelector('#root');
     head = svg.querySelector('#head') || root;
     bodyG = svg.querySelector('#bodyG') || root;
+    var q = document.createElementNS(NS, 'g');
+    q.innerHTML = quadMarkup();
+    root.appendChild(q.firstChild);
+    quad = svg.querySelector('#pdQuad');
+    qFL = svg.querySelector('#qFL'); qFR = svg.querySelector('#qFR');
+    qHL = svg.querySelector('#qHL'); qHR = svg.querySelector('#qHR');
+    qHead = svg.querySelector('#qHead'); qTail = svg.querySelector('#qTail'); qMouth = svg.querySelector('#qMouth');
     gBrows = el('g', { id: 'pdBrows', 'pointer-events': 'none', style: 'display:none' });
     browL = path('M86,86 Q104,78 122,86', INK, 3);
     browR = path('M174,86 Q156,78 138,86', INK, 3);
@@ -154,18 +196,20 @@
       fill: '#E8433F', stroke: INK, 'stroke-width': 4, 'stroke-linejoin': 'round'
     });
     gHeart.appendChild(heartPath);
-    gHeart.appendChild(el('ellipse', { cx: '102', cy: '218', rx: '14', ry: '10', fill: '#F2A65A', stroke: INK, 'stroke-width': 3 }));
-    gHeart.appendChild(el('ellipse', { cx: '158', cy: '218', rx: '14', ry: '10', fill: '#F2A65A', stroke: INK, 'stroke-width': 3 }));
+    gHeart.appendChild(el('ellipse', { cx: '102', cy: '218', rx: '14', ry: '10', fill: FUR, stroke: INK, 'stroke-width': 3 }));
+    gHeart.appendChild(el('ellipse', { cx: '158', cy: '218', rx: '14', ry: '10', fill: FUR, stroke: INK, 'stroke-width': 3 }));
     root.appendChild(gHeart);
     mounted = true;
     return true;
   }
   function unmount() {
-    [gBrows, gTears, gHeart].forEach(function (g) { if (g && g.parentNode) { g.parentNode.removeChild(g); } });
+    [gBrows, gTears, gHeart, quad].forEach(function (g) { if (g && g.parentNode) { g.parentNode.removeChild(g); } });
     if (bodyG) { bodyG.setAttribute('transform', ''); }
+    SIT_GROUPS.forEach(function (id) { var n = svg && svg.querySelector('#' + id); if (n) { n.style.display = ''; } });
     gBrows = gTears = gHeart = heartPath = tearA = tearB = browL = browR = null;
+    quad = qFL = qFR = qHL = qHR = qHead = qTail = qMouth = null;
     svg = head = bodyG = root = null;
-    mounted = false; state = ''; weight = 0;
+    mounted = false; state = ''; weight = 0; quadOn = false;
   }
   function setBrows(v) {
     if (!browL) { return; }
@@ -178,6 +222,14 @@
     if (!s) { return null; }
     var r = s.getBoundingClientRect();
     return { left: r.left, top: r.top, right: r.right, bottom: r.top + r.height * 0.55 };
+  }
+  function silhouette(pr) {
+    return {
+      left: pr.left + pr.width * 0.254,
+      right: pr.right - pr.width * 0.254,
+      top: pr.top + pr.height * 0.119,
+      bottom: pr.bottom - pr.height * 0.081
+    };
   }
   function intersects(a, b) { return a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top; }
   function layout() {
@@ -210,8 +262,8 @@
     if (PD.world && PD.world.BED) {
       if (!BED0) { BED0 = { x: PD.world.BED.x, z: PD.world.BED.z }; }
       if (kitchen) {
-        if (PD.world.BED.x !== 0.86) { PD.world.BED.x = 0.86; }
-        if (PD.world.BED.z !== 0.92) { PD.world.BED.z = 0.92; }
+        if (PD.world.BED.x !== 0.84) { PD.world.BED.x = 0.84; }
+        if (PD.world.BED.z !== 0.96) { PD.world.BED.z = 0.96; }
       } else {
         if (PD.world.BED.x !== BED0.x) { PD.world.BED.x = BED0.x; }
         if (PD.world.BED.z !== BED0.z) { PD.world.BED.z = BED0.z; }
@@ -227,15 +279,82 @@
     }
     access();
   }
-  function ballOutOfBowl(dt) {
+  function ballKeepInReach(dt) {
     ballFixCool -= dt;
-    if (ballFixCool > 0 || !PD.world || !PD.world.ball || !PD.world.bowl || !PD.world.nudgeBall) { return; }
-    var b = PD.world.ball(), w = PD.world.bowl();
-    if (b.settled && Math.abs(b.x - w.x) < 0.09 && Math.abs(b.z - w.z) < 0.12) {
-      PD.world.nudgeBall(b.x >= w.x ? 0.5 : -0.5, -0.25);
-      ballFixCool = 4;
+    if (ballFixCool > 0 || !PD.world || !PD.world.ball || !PD.world.nudgeBall) { return; }
+    var b = PD.world.ball();
+    if (!b.settled) { return; }
+    var vx = 0, vz = 0;
+    if (b.x > 0.62) { vx = -0.35; }
+    else if (b.x < 0.32) { vx = 0.35; }
+    if (b.z > 0.55) { vz = -0.3; }
+    if (vx || vz) {
+      PD.world.nudgeBall(vx, vz);
+      ballFixCool = 1.2;
     }
   }
+  function leg(node, px, py, ang, lift) {
+    if (!node) { return; }
+    node.setAttribute('transform', 'translate(0,' + (-lift).toFixed(1) + ') rotate(' + ang.toFixed(1) + ' ' + px + ' ' + py + ')');
+  }
+  function quadFrame(bs, now, dt) {
+    var act = bs ? bs.act : 'idle';
+    var posture = bs && bs.posture ? bs.posture : 'sit';
+    var phase = bs && bs.phase ? bs.phase : 'play';
+    var scratchOn = PD.scratch && PD.scratch.stats && PD.scratch.stats().act !== 'off';
+    /* в PLAY тело держится четвероногим: scratch не переключает */
+    var forceSit = (scratchOn && phase !== 'play') ||
+      act === 'groom' || act === 'sleep' || act === 'sit' || act === 'sitdown';
+    var want = !forceSit && (phase === 'play' ||
+      act === 'walk' || act === 'pounce' || act === 'bat' || act === 'stalk' ||
+      act === 'eat' || act === 'lick' || act === 'stand' || act === 'jump' || act === 'land' ||
+      (act === 'idle' && posture === 'quad') || (act === 'micro' && posture === 'quad'));
+    if (want !== quadOn) {
+      quadOn = want;
+      setStyle(quad, 'display', quadOn ? '' : 'none');
+      SIT_GROUPS.forEach(function (id) {
+        var n = svg.querySelector('#' + id);
+        if (n) { setStyle(n, 'display', quadOn ? 'none' : ''); }
+      });
+    }
+    if (!quadOn) { return; }
+    var spd = bs ? bs.spd : 0;
+    if (act === 'walk' || act === 'pounce') { lastDir = (bs && bs.dir) ? bs.dir : lastDir; }
+    qPhase += dt * (6 + spd * 42);
+    var a = Math.sin(qPhase), b = Math.sin(qPhase + Math.PI);
+    var moving = act === 'walk' || act === 'pounce' || act === 'stalk' || (act === 'micro' && microIsZoom());
+    var amp = moving ? 26 : (act === 'idle' || act === 'micro' ? 3 : 0);
+    var liftA = moving ? Math.max(0, a) * 7 : 0;
+    var liftB = moving ? Math.max(0, b) * 7 : 0;
+    leg(qFL, 170, 205, a * amp, liftA);
+    leg(qHR, 78, 205, a * amp * 0.9, liftA * 0.8);
+    leg(qFR, 182, 205, b * amp, liftB);
+    leg(qHL, 92, 205, b * amp * 0.9, liftB * 0.8);
+    if (act === 'bat') {
+      leg(qFL, 170, 205, -70 + Math.sin(now * 26) * 25, 10);
+      leg(qFR, 182, 205, -20, 4);
+    }
+    if (act === 'jump' || act === 'pounce') {
+      var u = bs && bs.arc ? bs.arc : 0;
+      leg(qFL, 170, 205, -40 * u, 12 * u);
+      leg(qFR, 182, 205, -34 * u, 10 * u);
+      leg(qHL, 92, 205, 26 * u, 8 * u);
+      leg(qHR, 78, 205, 22 * u, 6 * u);
+    }
+    if (qHead) {
+      if (act === 'eat') { qHead.setAttribute('transform', 'translate(6,26) rotate(24 196 150)'); }
+      else if (act === 'lick') { qHead.setAttribute('transform', 'translate(2,14) rotate(12 196 150)'); }
+      else if (act === 'stalk') { qHead.setAttribute('transform', 'translate(4,8) rotate(6 196 150)'); }
+      else { qHead.setAttribute('transform', 'translate(0,' + (Math.sin(now * 1.9) * 1.5).toFixed(2) + ')'); }
+    }
+    if (qMouth) {
+      var chew = (act === 'eat') ? (0.6 + Math.abs(Math.sin(now * 10)) * 0.8) : 1;
+      qMouth.setAttribute('transform', 'translate(220,162) scale(1,' + chew.toFixed(2) + ') translate(-220,-162)');
+    }
+    if (qTail) { qTail.setAttribute('transform', 'rotate(' + (Math.sin(now * 1.3) * 7).toFixed(1) + ' 70 185)'); }
+    if (quad) { quad.setAttribute('transform', lastDir < 0 ? 'translate(260,0) scale(-1,1)' : ''); }
+  }
+  function microIsZoom() { return PD.brain && PD.brain.stats && PD.brain.stats().act === 'micro'; }
   function apply(v, w, now) {
     layT += 0.016;
     if (layT > 0.5) { layT = 0; layout(); }
@@ -294,20 +413,23 @@
   function frame(dt, now) {
     var st = PD.mood && PD.mood.stats ? PD.mood.stats() : null;
     apply(st ? st.variant : '', st ? st.weight : 0, now);
-    ballOutOfBowl(dt);
+    var bs = PD.brain && PD.brain.stats ? PD.brain.stats() : null;
+    quadFrame(bs, now, dt);
+    ballKeepInReach(dt);
   }
   function regFrame() {
     if (!frameId && core) { frameId = core.onFrame(frame); }
   }
   function audit() {
-    var cssBad = false, baseHidden = false;
-    if (svg) {
-      var l = svg.querySelectorAll('[style]');
-      for (var i = 0; i < l.length; i++) {
-        var st = l[i].getAttribute('style') || '';
-        if (/transform/.test(st) && l[i] !== svg) { cssBad = true; }
-        if (/display\s*:\s*none/.test(st) && /^(eyes|mouth)/.test(l[i].id || '')) { baseHidden = true; }
-      }
+    var baseOk = true, baseD = 'риг пишет сам';
+    var rs = rig && rig.stats ? rig.stats() : null;
+    if (quadOn) { baseOk = true; baseD = 'четыре лапы: своя голова и рот'; }
+    else if (rs && svg) {
+      var eId = 'eyes' + rs.eyes.charAt(0).toUpperCase() + rs.eyes.slice(1);
+      var mId = 'mouth' + rs.mouth.charAt(0).toUpperCase() + rs.mouth.slice(1);
+      var eN = svg.querySelector('#' + eId), mN = svg.querySelector('#' + mId);
+      baseOk = !!eN && !!mN && eN.style.display !== 'none' && mN.style.display !== 'none';
+      baseD = baseOk ? 'активные глаза/рот видны (' + rs.eyes + '/' + rs.mouth + ')' : 'активные глаза/рот скрыты';
     }
     var sc = document.getElementById('scene');
     var shelf = sc ? sc.querySelector('.pd-shelf:not(.pd-shelf-b)') : null;
@@ -340,8 +462,9 @@
     var pw = petWrap();
     var bedOk = true, bedD = 'вне кухни';
     if (bed && pw && PD.roomKitchen && PD.roomKitchen.isBuilt()) {
-      bedOk = !intersects(bed.getBoundingClientRect(), pw.getBoundingClientRect());
-      bedD = bedOk ? 'не пересекает кота' : 'пересекает кота';
+      var br = bed.getBoundingClientRect(), pr = pw.getBoundingClientRect();
+      bedOk = !intersects(br, pr) && !intersects(br, silhouette(pr));
+      bedD = bedOk ? 'не пересекает кота (силуэт и коробка)' : 'пересекает кота';
     }
     var wishes = sc ? sc.querySelector('.pd-wishes') : null;
     var pic = sc ? sc.querySelector('.pd-pic') : null;
@@ -352,10 +475,21 @@
     }
     var inside = !!(PD.garden && PD.garden.isInside && PD.garden.isInside());
     var trailOk = inside ? !!backBtn : !!goBtn;
+    var ballOk = true, ballD = '—';
+    if (PD.world && PD.world.ball) {
+      var bb = PD.world.ball();
+      ballOk = bb.x >= 0.28 && bb.x <= 0.66;
+      ballD = ballOk ? 'мяч в зоне досягаемости' : 'мяч вне зоны (загоняется)';
+    }
+    var bs = PD.brain && PD.brain.stats ? PD.brain.stats() : null;
+    var holdOk = !bs || bs.phase !== 'play' || quadOn || bs.act === 'sit' || bs.act === 'sitdown';
     var A = PD.petSvg && PD.petSvg.ANCHORS;
     return [
       { name: 'Арбитр эмоций стоит', ok: !!(origFace && origSetMood), detail: origFace ? 'rig.face и setMood под замком эпизода' : 'замок не встал' },
       { name: 'Слой после бабочки', ok: !!frameId, detail: frameId ? 'кадр слоя позже' : 'кадр не встал' },
+      { name: 'Тело держится в игре (4 лапы)', ok: holdOk, detail: bs ? bs.phase + '/' + bs.act + (quadOn ? '/quad' : '/sit') : '—' },
+      { name: 'Четвероногий режим готов', ok: !!quad, detail: quad ? (quadOn ? 'сейчас на четырёх лапах' : 'сидячая поза, силуэт готов') : 'силуэт не встал' },
+      { name: 'Мяч в зоне досягаемости', ok: ballOk, detail: ballD },
       { name: 'Доска желаний не на картине', ok: wishOk, detail: wishD },
       { name: 'Тропа наружу / домой есть', ok: trailOk, detail: inside ? 'кнопка Домой' : 'кнопка На улицу + окно' },
       { name: 'Полка и двери симметричны', ok: symOk, detail: symD },
@@ -366,7 +500,7 @@
       { name: 'Двери выше макушки', ok: doorOk, detail: doorD },
       { name: 'Лежанка не на коте', ok: bedOk, detail: bedD },
       { name: 'Якоря рига полны', ok: !!(A && A.root && A.belly && A.pawL && A.eyes), detail: A && A.root ? 'root/belly/pawL/eyes на месте' : 'мост не добрал' },
-      { name: 'Базовые узлы не спрятаны слоем', ok: !baseHidden, detail: baseHidden ? 'слой прятал глаза/рот' : 'глаза/рот пишет только риг' },
+      { name: 'Базовые узлы не спрятаны слоем', ok: baseOk, detail: baseD },
       { name: 'Нет осиротевших слёз', ok: !gTears || state === 'sad' || state === 'cry' || gTears.style.display === 'none', detail: state ? 'состояние ' + state : 'слёзы скрыты' },
       { name: 'Лапы на полу (slump от стоп)', ok: true, detail: 'pivot 248, тень у стоп' }
     ];
@@ -380,5 +514,5 @@
       unmount();
     });
   }
-  PD.extras = { apply: apply, audit: audit, layout: layout, stats: function () { return { mounted: mounted, state: state, weight: +weight.toFixed(2), frame: !!frameId, arbiter: !!(origFace && origSetMood) }; } };
+  PD.extras = { apply: apply, audit: audit, layout: layout, stats: function () { return { mounted: mounted, state: state, weight: +weight.toFixed(2), frame: !!frameId, arbiter: !!(origFace && origSetMood), quad: quadOn }; } };
 })();

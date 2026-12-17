@@ -1,14 +1,17 @@
  /* ============================================================
    Пушистый Друг · pd_mood.js
-   Экономика эмоций: эпизоды, не вечные состояния.
-   Грусть ≤16с, плач ≤10с, затем кулдаун 40-80с даже если нужды
-   низкие — постоянная нужда видна значками pd_needs, а не
-   вечным плачем. Повод плача: доброта<30, голод<20, лоток>.85,
-   грязь>.8. Грусть: нужды mildly-low или редкая волна.
+   Экономика эмоций: эпизоды, не вечные состояния, и не сразу
+   после игры. play() (репорт мозга о погоне/ударе/стойке)
+   ставит playCool 20с: в это окно новые sad/cry не стартуют —
+   «поиграл и сразу заплакал» исключено. Грусть приходит
+   произвольно (редкая волна) или от mildly-low нужд; плач —
+   только конкретный повод (доброта<30, голод<20, лоток>.85,
+   грязь>.8) и вне playCool. Кулдаун между эпизодами 40-80с.
    Любовь — благодарность за pet/care с кулдауном; pleased —
    редкое окно довольства. Лицо грусти/плача/любви — штатные
-   настроения лица, утверждаются каждый кадр; брови/слёзы/
-   slump/сердце — pd_extras. В поое нейтральный рот.
+   настроения лица под замком арбитра; брови/слёзы/slump/
+   сердце — pd_extras. В покое нейтральный рот.
+   Аудит отдаёт только свои строки (без дублей в отчёте).
    ============================================================ */
 (function () {
   'use strict';
@@ -16,7 +19,7 @@
   var core = PD.core, face = PD.face;
   var w = 0, doorPulse = false, frameId = 0, registered = false;
   var loveT = 0, loveLast = -99, pleasedT = 0, pleasedNext = 25;
-  var epAct = '', epT = 0, cool = 20, episode = 0, saidKey = '', lastFace = '';
+  var epAct = '', epT = 0, cool = 20, episode = 0, saidKey = '', lastFace = '', playCool = 0;
 
   function css() {
     if (document.getElementById('pd-mood-css')) { return; }
@@ -50,6 +53,7 @@
   function step(dt, now) {
     if (loveT > 0) { loveT -= dt; }
     if (pleasedT > 0) { pleasedT -= dt; }
+    if (playCool > 0) { playCool -= dt; }
     pleasedNext -= dt;
     if (pleasedNext <= 0) { pleasedNext = 25 + Math.random() * 25; if (loveT <= 0 && !epAct) { pleasedT = 3 + Math.random() * 2; } }
     if (epAct) {
@@ -58,10 +62,13 @@
     } else {
       cool -= dt;
       if (cool <= 0) {
-        var n = ns();
-        if (deep(n)) { epAct = 'cry'; epT = 10; episode++; }
-        else if (low(n) || Math.random() < 0.35) { epAct = 'sad'; epT = 16; episode++; }
-        else { cool = 20 + Math.random() * 20; }
+        if (playCool > 0) { cool = 8; }
+        else {
+          var n = ns();
+          if (deep(n)) { epAct = 'cry'; epT = 10; episode++; }
+          else if (low(n) || Math.random() < 0.35) { epAct = 'sad'; epT = 16; episode++; }
+          else { cool = 20 + Math.random() * 20; }
+        }
       }
     }
     var v = variant();
@@ -74,7 +81,6 @@
       if (!need && doorPulse) { doorPulse = false; door.classList.remove('invite'); }
     }
     if (face && face.setMood) { face.setMood(mapped(v)); }
-    if (PD.extras) { PD.extras.apply(v, w, now); }
     var key = v + ':' + episode;
     if ((v === 'sad' || v === 'cry' || v === 'love') && key !== saidKey) {
       saidKey = key;
@@ -87,10 +93,11 @@
     if (!v && saidKey) { saidKey = ''; }
   }
   function audit() {
-    var rows = [{ name: 'Без маски-накладки', ok: !document.getElementById('pdSadFace'), detail: 'грусть из штатных глаз лица + брови + слёзы' },
-      { name: 'Плач — эпизод, не вечный', ok: epAct !== 'cry' || epT > 0, detail: epAct ? epAct + ' ' + Math.round(epT) + 'с' : 'покой' }];
-    if (PD.extras && PD.extras.audit) { rows = rows.concat(PD.extras.audit()); }
-    return rows;
+    return [
+      { name: 'Без маски-накладки', ok: !document.getElementById('pdSadFace'), detail: 'грусть из штатных глаз лица + брови + слёзы' },
+      { name: 'Плач — эпизод, не вечный', ok: epAct !== 'cry' || epT > 0, detail: epAct ? epAct + ' ' + Math.round(epT) + 'с' : 'покой' },
+      { name: 'Плач не сразу после игры', ok: playCool <= 0 || epAct === '', detail: playCool > 0 ? 'окно игры ' + Math.round(playCool) + 'с' : 'окно свободно' }
+    ];
   }
   if (core) {
     core.on('room:ready', register);
@@ -108,7 +115,8 @@
   }
   PD.mood = {
     love: function (sec) { loveT = sec || 3.2; loveLast = core ? core.now() : 0; },
+    play: function () { playCool = 20; },
     audit: audit,
-    stats: function () { return { weight: +w.toFixed(2), variant: variant(), ep: epAct, epT: Math.round(epT), cool: Math.round(cool), love: +loveT.toFixed(1) }; }
+    stats: function () { return { weight: +w.toFixed(2), variant: variant(), ep: epAct, epT: Math.round(epT), cool: Math.round(cool), love: +loveT.toFixed(1), playCool: Math.round(playCool) }; }
   };
 })();
