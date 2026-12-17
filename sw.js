@@ -1,85 +1,94 @@
-/* ============================================================
+ /* ============================================================
    Пушистый Друг · sw.js
-   Офлайн-оболочка. Прекэшит домик целиком при установке, дальше
-   сеть-first с откатом в кэш: правки файлов видны сразу, а без
-   сети игра открывается из кэша. Старые версии кэша удаляются.
-   Под file:// не регистрируется — там воркер не живёт.
+   Сервис-воркер доставки свежей сборки. Документы, скрипты и
+   стили — network-first (сеть, потом кэш), чтобы правки с Pages
+   доходили сразу; звук/картинки/шрифты — stale-while-revalidate.
+   Версия кэша меняется вместе со сборкой: старые кэши удаляются,
+   воркер пропускает ожидание и забирает клиентов сразу.
+   Офлайн: документ из кэша, иначе честный offline-ответ.
    ============================================================ */
-'use strict';
+(function () {
+  'use strict';
+  var VERSION = 'pdhw-2026-12-17a';
+  var CORE = VERSION + '-core';
+  var ASSETS = VERSION + '-assets';
+  var PRECACHE = ['index.html', 'manifest.json', 'icon.svg'];
 
-var VERSION = 'pd-domik-v1';
-var CORE = [
-  './', './index.html', './manifest.json', './icon.svg',
-  './pd_core.js', './pd_state.js', './pd_save.js', './pd_clock.js', './pd_selfcheck.js',
-  './pd_pet_svg.js', './pd_pet_druzhok.js', './pd_rig.js', './pd_face.js', './pd_particles.js',
-  './pd_world.js', './pd_brain.js', './pd_butterfly.js', './pd_room_kitchen.js',
-  './pd_room_bath.js', './pd_room_play.js', './pd_mini_bubbles.js', './pd_mini_pairs.js',
-  './pd_room_bedroom.js', './pd_doors.js',
-  './pd_garden.js', './pd_events.js', './pd_guest.js', './pd_diary.js', './pd_album.js',
-  './pd_parent.js', './pd_break.js', './pd_ui.js'
-];
-
-self.addEventListener('install', function (e) {
-  e.waitUntil(
-    caches.open(VERSION).then(function (cache) {
-      return Promise.all(CORE.map(function (url) {
-        return cache.add(new Request(url, { cache: 'reload' })).catch(function () { /* отсутствующий файл не валит установку */ });
-      }));
-    }).then(function () { return self.skipWaiting(); })
-  );
-});
-
-self.addEventListener('activate', function (e) {
-  e.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(keys.map(function (k) { if (k !== VERSION) { return caches.delete(k); } }));
-    }).then(function () { return self.clients.claim(); })
-  );
-});
-
-self.addEventListener('fetch', function (e) {
-  var req = e.request;
-  if (req.method !== 'GET') { return; }
-  var url = new URL(req.url);
-  if (url.origin !== self.location.origin) { return; }
-
-  if (req.mode === 'navigate') {
-    e.respondWith(
-      fetch(req).then(function (res) {
-        var copy = res.clone();
-        caches.open(VERSION).then(function (c) { c.put('./index.html', copy); });
-        return res;
-      }).catch(function () {
-        return caches.match('./index.html').then(function (hit) {
-          return hit || new Response('<!doctype html><meta charset="utf-8"><title>Домик</title><body style="font-family:sans-serif;padding:24px;background:#FFF6E9;color:#5A4632">Домик ещё не кэширован. Открой его один раз с сетью.</body>', { headers: { 'Content-Type': 'text/html;charset=utf-8' } });
-        });
-      })
+  self.addEventListener('install', function (e) {
+    e.waitUntil(
+      caches.open(CORE).then(function (c) {
+        return Promise.all(PRECACHE.map(function (u) {
+          return c.add(u).catch(function () {});
+        }));
+      }).then(function () { return self.skipWaiting(); })
     );
-    return;
+  });
+
+  self.addEventListener('activate', function (e) {
+    e.waitUntil(
+      caches.keys().then(function (keys) {
+        return Promise.all(keys.map(function (k) {
+          if (k !== CORE && k !== ASSETS) { return caches.delete(k); }
+        }));
+      }).then(function () { return self.clients.claim(); })
+    );
+  });
+
+  function isCode(req) {
+    var d = req.destination;
+    return d === 'document' || d === 'script' || d === 'style' || d === 'worker';
+  }
+  function isAsset(req) {
+    var d = req.destination;
+    return d === 'audio' || d === 'image' || d === 'font' || d === 'track';
   }
 
-  e.respondWith(
-    fetch(req).then(function (res) {
-      if (res && res.status === 200) {
-        var copy = res.clone();
-        caches.open(VERSION).then(function (c) { c.put(req, copy); });
-      }
-      return res;
-    }).catch(function () {
-      return caches.match(req).then(function (hit) {
-        return hit || caches.match('./index.html');
-      });
-    })
-  );
-});
+  self.addEventListener('fetch', function (e) {
+    var req = e.request;
+    if (req.method !== 'GET') { return; }
+    var url = new URL(req.url);
+    if (url.origin !== self.location.origin) { return; }
 
-self.addEventListener('message', function (e) {
-  if (e.data === 'pd:skip') { self.skipWaiting(); }
-  if (e.data === 'pd:stats') {
-    caches.open(VERSION).then(function (c) {
-      return c.keys();
-    }).then(function (keys) {
-      if (e.source) { e.source.postMessage({ type: 'pd:stats', cached: keys.length, version: VERSION }); }
-    });
-  }
-});
+    if (isCode(req)) {
+      e.respondWith(
+        fetch(req).then(function (res) {
+          if (res && res.ok) {
+            var copy = res.clone();
+            caches.open(CORE).then(function (c) { c.put(req, copy); });
+          }
+          return res;
+        }).catch(function () {
+          return caches.match(req).then(function (hit) {
+            if (hit) { return hit; }
+            if (req.destination === 'document') {
+              return caches.match('index.html').then(function (idx) {
+                return idx || new Response('<!doctype html><meta charset="utf-8"><title>Офлайн</title><body style="font-family:sans-serif;padding:24px">Домик офлайн: обнови страницу, когда появится сеть.', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+              });
+            }
+            return Response.error();
+          });
+        })
+      );
+      return;
+    }
+
+    if (isAsset(req)) {
+      e.respondWith(
+        caches.open(ASSETS).then(function (c) {
+          return c.match(req).then(function (hit) {
+            var net = fetch(req).then(function (res) {
+              if (res && res.ok) { c.put(req, res.clone()); }
+              return res;
+            }).catch(function () { return hit; });
+            return hit || net;
+          });
+        })
+      );
+      return;
+    }
+
+    e.respondWith(
+      fetch(req).catch(function () { return caches.match(req); })
+    );
+  });
+})();

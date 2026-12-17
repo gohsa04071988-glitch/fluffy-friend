@@ -1,4 +1,4 @@
-<!doctype html>
+ <!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -18,6 +18,7 @@
    воркеров — не запрашиваем их и не шумим в консоли. */
 (function () {
   'use strict';
+  window.PD_BUILD = '2026-12-17a';
   var web = location.protocol === 'http:' || location.protocol === 'https:';
   if (!web) { return; }
   var m = document.createElement('link');
@@ -26,7 +27,7 @@
   document.head.appendChild(m);
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function () {});
+      navigator.serviceWorker.register('sw.js?v=2026-12-17a').catch(function () {});
     });
   }
 })();
@@ -100,81 +101,63 @@ noscript{display:block;padding:24px;text-align:center;color:var(--bad);font-weig
 <noscript>Домику нужен JavaScript. Включи его в браузере — и Рыжик проснётся.</noscript>
 
 <!-- ============================================================
-     ПОРЯДОК СБОРКИ. Комментарии отдельными строками, чтобы
-     редактор не рисовал вторую колонку и вставки не съезжали.
+     ПОРЯДОК СБОРКИ 2026-12-17a. Комментарии отдельными строками.
+     Версионный query у каждого скрипта: кэш не держит старое.
      ============================================================ -->
 
 <!-- П1 · ядро -->
-<!-- неймспейс PD, один кадр, очистка -->
-<script src="pd_core.js"></script>
-<!-- потребности, стадии роста -->
-<script src="pd_state.js"></script>
-<!-- грязь, туалет, грусть поверх состояния -->
-<script src="pd_care.js"></script>
-<!-- ключ, версия, атомарный bak -->
-<script src="pd_save.js"></script>
-<!-- именованные таймеры, активное время -->
-<script src="pd_clock.js"></script>
-<!-- проверки плашкой, без консоли -->
-<script src="pd_selfcheck.js"></script>
-<!-- мобильный проход: тач, вырез, зум, масштаб, полки -->
-<script src="pd_mobile.js"></script>
-<!-- музыка комнат файлами, значок тишины -->
-<script src="pd_audio.js"></script>
+<script src="pd_core.js?v=2026-12-17a"></script>
+<script src="pd_state.js?v=2026-12-17a"></script>
+<script src="pd_care.js?v=2026-12-17a"></script>
+<script src="pd_save.js?v=2026-12-17a"></script>
+<script src="pd_clock.js?v=2026-12-17a"></script>
+<script src="pd_selfcheck.js?v=2026-12-17a"></script>
+<script src="pd_mobile.js?v=2026-12-17a"></script>
+<script src="pd_audio.js?v=2026-12-17a"></script>
 
 <!-- П2 · питомец и кухня -->
-<!-- группы и пути Рыжика Б, данные -->
-<script src="pd_pet_svg.js"></script>
-<script src="pd_pet_fallback.js"></script>
-<script src="pd_anchors.js"></script>
-<!-- мостик видов: Дружок одним объектом -->
-<script src="pd_pet_druzhok.js"></script>
-<!-- скелет: сглаживание поз -->
-<script src="pd_rig.js"></script>
-<!-- глаза, рот, уши по настроению -->
-<script src="pd_face.js"></script>
-<script src="pd_extras.js"></script>
-<!-- грусть и нужда на теле поверх лица -->
-<script src="pd_mood.js"></script>
-<!-- сердечки, крошки, пыль -->
-<script src="pd_particles.js"></script>
-<!-- пятна грязи на коте в любой комнате -->
-<script src="pd_dirt.js"></script>
-<script src="pd_say.js"></script>
-<script src="pd_needs.js"></script>
-<script src="pd_wishes.js"></script>
-<!-- миска и клубок: физика, перетаскивание -->
-<script src="pd_world.js"></script>
-<!-- автомат: желания, ходьба, игра, сон -->
-<script src="pd_brain.js"></script>
-<script src="pd_scratch.js"></script>
-<!-- бабочка: дразнит, стойка, прыжок -->
-<script src="pd_butterfly.js"></script>
-<script src="pd_room_kitchen.js"></script>
+<script src="pd_pet_svg.js?v=2026-12-17a"></script>
+<script src="pd_pet_fallback.js?v=2026-12-17a"></script>
+<script src="pd_anchors.js?v=2026-12-17a"></script>
+<script src="pd_pet_druzhok.js?v=2026-12-17a"></script>
+<script src="pd_rig.js?v=2026-12-17a"></script>
+<script src="pd_face.js?v=2026-12-17a"></script>
+<script src="pd_extras.js?v=2026-12-17a"></script>
+<script src="pd_mood.js?v=2026-12-17a"></script>
+<script src="pd_particles.js?v=2026-12-17a"></script>
+<script src="pd_dirt.js?v=2026-12-17a"></script>
+<script src="pd_say.js?v=2026-12-17a"></script>
+<script src="pd_needs.js?v=2026-12-17a"></script>
+<script src="pd_wishes.js?v=2026-12-17a"></script>
+<script src="pd_world.js?v=2026-12-17a"></script>
+<script src="pd_brain.js?v=2026-12-17a"></script>
+<script src="pd_scratch.js?v=2026-12-17a"></script>
+<script src="pd_butterfly.js?v=2026-12-17a"></script>
+<script src="pd_room_kitchen.js?v=2026-12-17a"></script>
 
 <!-- П3 · ванная и игровая -->
-<script src="pd_room_bath.js"></script>
-<script src="pd_room_play.js"></script>
-<script src="pd_mini_bubbles.js"></script>
-<script src="pd_mini_pairs.js"></script>
+<script src="pd_room_bath.js?v=2026-12-17a"></script>
+<script src="pd_room_play.js?v=2026-12-17a"></script>
+<script src="pd_mini_bubbles.js?v=2026-12-17a"></script>
+<script src="pd_mini_pairs.js?v=2026-12-17a"></script>
 
 <!-- П4 · спальня и переходы -->
-<script src="pd_room_bedroom.js"></script>
-<script src="pd_doors.js"></script>
+<script src="pd_room_bedroom.js?v=2026-12-17a"></script>
+<script src="pd_doors.js?v=2026-12-17a"></script>
 
 <!-- П5 · жизнь за окном -->
-<script src="pd_garden.js"></script>
-<script src="pd_events.js"></script>
-<script src="pd_guest.js"></script>
-<script src="pd_diary.js"></script>
-<script src="pd_album.js"></script>
+<script src="pd_garden.js?v=2026-12-17a"></script>
+<script src="pd_events.js?v=2026-12-17a"></script>
+<script src="pd_guest.js?v=2026-12-17a"></script>
+<script src="pd_diary.js?v=2026-12-17a"></script>
+<script src="pd_album.js?v=2026-12-17a"></script>
 
-<!-- П6 · оболочка: взрослый вход и отдых раньше сюжета, сюжет последним -->
-<script src="pd_parent.js"></script>
-<script src="pd_break.js"></script>
-<script src="pd_ui.js"></script>
-<script src="pd_boot.js"></script>
-<script src="pd_contract.js"></script>
+<!-- П6 · оболочка -->
+<script src="pd_parent.js?v=2026-12-17a"></script>
+<script src="pd_break.js?v=2026-12-17a"></script>
+<script src="pd_ui.js?v=2026-12-17a"></script>
+<script src="pd_boot.js?v=2026-12-17a"></script>
+<script src="pd_contract.js?v=2026-12-17a"></script>
 
 <script>
 /* Единственная логика каркаса: убрать заглушку, когда ядро встанет. */

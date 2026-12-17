@@ -1,18 +1,21 @@
-/* ============================================================
+ /* ============================================================
    Пушистый Друг · pd_selfcheck.js
-   Ревизор сборки. Инвентарь совпадает с index один-в-один
-   (42 файла, включая мосты anchors/fallback и доску желаний),
-   порядок сверяется попарно, дубли и лишние теги ловятся.
-   Дальше: неймспейсы, узлы каркаса, один кадр, слушатели,
-   таймеры, частицы, сейв, комната и жители, нужды, забота,
-   мозг, аудит выражений и раскладки, скрытость отладочного
-   чипа, доска желаний. Плашка без консоли, отчёт копируется
-   одним тапом для Issues. β-жетон сверху открывает плашку.
+   Ревизор сборки 2026-12-17a. Инвентарь совпадает с index
+   один-в-один (42 файла), порядок попарно, дубли и лишние теги.
+   Неймспейсы, узлы каркаса, один кадр, слушатели, таймеры,
+   частицы, сейв, комната и жители, нужды, забота, мозг, доска
+   желаний, скрытость отладочного чипа, аудит выражений и
+   раскладки, удержание тела в игре, мяч в зоне досягаемости.
+   НОВОЕ: свежесть сборки — штамп window.PD_BUILD против
+   версионного query скриптов; если браузер держит старое,
+   строка красная и отчёт это показывает.
+   Плашка без консоли, отчёт копируется одним тапом для Issues.
    ============================================================ */
 (function () {
   'use strict';
   var PD = window.PD || (window.PD = {});
   var core = PD.core;
+  var BUILD_STAMP = '2026-12-17a';
   var BETA = { version: '0.9.0-beta.1', issues: 'https://github.com/gohsa04071988-glitch/fluffy-friend/issues' };
   var BUILD = [
     ['pd_core.js', 'core'], ['pd_state.js', 'state'], ['pd_care.js', 'care'], ['pd_save.js', 'save'],
@@ -38,6 +41,12 @@
     }
     return out;
   }
+  function scriptStamp() {
+    var el = document.querySelector('script[src*="pd_brain.js"]');
+    if (!el) { return null; }
+    var m = (el.getAttribute('src') || '').match(/[?&]v=([^&]+)/);
+    return m ? m[1] : null;
+  }
   function run() {
     var rows = [], got = tags(), missing = [], extra = [];
     BUILD.forEach(function (b) { if (got.indexOf(b[0]) < 0) { missing.push(b[0]); } });
@@ -54,6 +63,9 @@
       if (pos[a] != null && pos[b] != null && pos[a] > pos[b]) { orderOk = false; bad = a + ' после ' + b; break; }
     }
     rows.push({ name: 'Порядок загрузки', ok: orderOk, detail: orderOk ? 'эталонный' : bad });
+    var stamp = window.PD_BUILD || null, sq = scriptStamp();
+    var fresh = stamp === BUILD_STAMP && sq === BUILD_STAMP;
+    rows.push({ name: 'Свежесть сборки', ok: fresh, detail: fresh ? BUILD_STAMP : 'index=' + stamp + ', скрипты=' + sq + ' (ожидалось ' + BUILD_STAMP + ') — обнови страницу' });
     var dead = [];
     BUILD.forEach(function (b) { if (b[1] && !PD[b[1]]) { dead.push(b[1]); } });
     rows.push({ name: 'Неймспейсы модулей', ok: dead.length === 0, detail: dead.length ? 'молчат: ' + dead.join(', ') : 'живые' });
@@ -82,18 +94,20 @@
     var st = PD.state ? PD.state.get() : null;
     rows.push({ name: 'Потребности в пределах', ok: !!st && st.needs.hunger >= 0 && st.needs.hunger <= 100 && st.needs.fun >= 0 && st.needs.fun <= 100 && st.needs.energy >= 0 && st.needs.energy <= 100, detail: st ? Math.round(st.needs.hunger) + '/' + Math.round(st.needs.fun) + '/' + Math.round(st.needs.energy) : '—' });
     rows.push({ name: 'Настроение и забота', ok: !!PD.care, detail: PD.care ? PD.care.mood() + ', грязь ' + PD.care.get().dirty.toFixed(2) : '—' });
-    rows.push({ name: 'Мозг живой', ok: !!PD.brain && PD.brain.state() !== 'off', detail: PD.brain ? PD.brain.state() + ' @ ' + PD.brain.stats().x : '—' });
+    rows.push({ name: 'Мозг живой', ok: !!PD.brain && PD.brain.state() !== 'off', detail: PD.brain ? PD.brain.state() + ' @ ' + PD.brain.stats().x + ', фаза ' + PD.brain.stats().phase : '—' });
     rows.push({ name: 'Доска желаний', ok: !!PD.wishes, detail: PD.wishes ? PD.wishes.stats().done.length + '/4 сегодня' : '—' });
     var cv = PD.contract && PD.contract.stats ? PD.contract.stats() : null;
     rows.push({ name: 'Отладочный чип скрыт', ok: !cv || !cv.visible, detail: cv && cv.visible ? 'виден (?debug=1)' : 'убран с игровой поверхности' });
     if (PD.mood && PD.mood.audit) { rows = rows.concat(PD.mood.audit()); }
     if (PD.extras && PD.extras.audit) { rows = rows.concat(PD.extras.audit()); }
-    return rows;
+    var uniq = {}, out = [];
+    rows.forEach(function (r) { if (!uniq[r.name]) { uniq[r.name] = 1; out.push(r); } });
+    return out;
   }
   function report() {
     var rows = run(), ok = 0;
     rows.forEach(function (r) { if (r.ok) { ok++; } });
-    var L = ['Fluffy Friend: Wonder House — beta report', 'version: ' + BETA.version, 'when: ' + new Date().toISOString(),
+    var L = ['Fluffy Friend: Wonder House — beta report', 'version: ' + BETA.version, 'build: ' + (window.PD_BUILD || '?'), 'when: ' + new Date().toISOString(),
       'ua: ' + navigator.userAgent, 'viewport: ' + window.innerWidth + 'x' + window.innerHeight + ' dpr ' + (window.devicePixelRatio || 1),
       'protocol: ' + location.protocol, 'check: ' + ok + '/' + rows.length, ''];
     rows.forEach(function (r) { L.push((r.ok ? '[ok] ' : '[FAIL] ') + r.name + ' — ' + r.detail); });
@@ -150,7 +164,7 @@
     rows.forEach(function (r) { if (r.ok) { ok++; } });
     if (!panel) { panel = document.createElement('div'); panel.className = 'pd-chk'; document.body.appendChild(panel); }
     panel.innerHTML =
-      '<header><b>Проверка домика · ' + ok + '/' + rows.length + ' · ' + BETA.version + '</b><button type="button" id="pdChkX" aria-label="Закрыть">✕</button></header>' +
+      '<header><b>Проверка домика · ' + ok + '/' + rows.length + ' · ' + BUILD_STAMP + '</b><button type="button" id="pdChkX" aria-label="Закрыть">✕</button></header>' +
       '<div class="body">' + rows.map(function (r) {
         return '<div class="row ' + (r.ok ? 'ok' : 'no') + '"><i>' + (r.ok ? '✓' : '✕') + '</i><div><b>' + r.name + '</b><s>' + r.detail + '</s></div></div>';
       }).join('') + '</div>' +
@@ -170,5 +184,5 @@
     document.body.appendChild(chip);
   }
   if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', mountChip, { once: true }); } else { mountChip(); }
-  PD.selfcheck = { run: run, render: render, report: report, beta: BETA };
+  PD.selfcheck = { run: run, render: render, report: report, beta: BETA, build: BUILD_STAMP };
 })();
